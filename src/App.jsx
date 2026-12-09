@@ -1,285 +1,213 @@
-import { useEffect, useState } from 'react'
-import {
-  Activity,
-  AlertTriangle,
-  ClipboardCheck,
-  FileText,
-  Home,
-  LogOut,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Stethoscope,
-  Users,
-  WalletCards,
-} from 'lucide-react'
-import { supabase } from './supabase'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Clock3, FilePlus2, FileText, Filter, HeartPulse, HelpCircle, LayoutDashboard, ListChecks, Menu, MessageSquareText, Plus, RotateCcw, Search, ShieldCheck, Stethoscope, Users, X } from 'lucide-react'
+import { DEMO_USERS, createInitialState, visibleCases, applyCommand } from './workflow'
+import { isSavedState, parseSavedState } from './persistence'
 
-const emptyDashboard = {
-  workflow: {
-    total_cases: 0,
-    new_referrals: 0,
-    interviews: 0,
-    reports_in_progress: 0,
-    follow_ups_due: 0,
-  },
-  claims: {
-    ready_to_claim: 0,
-    submitted: 0,
-    action_required: 0,
-    expected_receivables: 0,
-  },
-  initial_hmrs_this_month: 0,
-  monthly_initial_hmr_limit: 30,
-  recent_cases: [],
+const STORAGE_KEY = 'pharmassist:workflow:0.3'
+const ACTOR_KEY = 'pharmassist:actor:0.3'
+const STATUS_META = {
+  received: { label: 'New referral', tone: 'blue' },
+  needs_information: { label: 'Needs information', tone: 'amber' },
+  ready_to_assign: { label: 'Ready to allocate', tone: 'teal' },
+  allocated: { label: 'Awaiting acceptance', tone: 'violet' },
+  accepted: { label: 'Accepted', tone: 'teal' },
+  in_progress: { label: 'Review in progress', tone: 'green' },
+  cancelled: { label: 'Cancelled', tone: 'gray' },
+}
+const NAV = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'referrals', label: 'Referrals', icon: ClipboardList },
+  { id: 'network', label: 'Pharmacists', icon: Users, admin: true },
+  { id: 'activity', label: 'Activity log', icon: Activity },
+]
+const dateLabel = (value, options = {}) => value ? new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Melbourne', ...options }) : 'Not recorded'
+const timeLabel = value => new Date(value).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Melbourne' })
+const localDate = () => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Australia/Melbourne' }).format(new Date())
+const roleLabel = user => user?.approvalStatus === 'pending' ? 'Pending pharmacist' : ({ admin: 'Administrator', clinic: 'Clinic', pharmacist: 'Pharmacist' })[user?.role] || 'Workspace'
+const initials = name => (name || 'PA').replace(/^TEST\s+/i, '').split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('')
+const statusInfo = status => STATUS_META[status] || { label: String(status).replaceAll('_', ' '), tone: 'gray' }
+function loadState() {
+  try { const saved = parseSavedState(localStorage.getItem(STORAGE_KEY)); if (saved) return saved } catch {}
+  return createInitialState(new Date().toISOString())
+}
+function loadActor() { try { const id = localStorage.getItem(ACTOR_KEY); return DEMO_USERS.some(u => u.id === id) ? id : 'admin-1' } catch { return 'admin-1' } }
+function Badge({ status }) { const meta = statusInfo(status); return <span className={`badge ${meta.tone}`}>{meta.label}</span> }
+function Avatar({ name, small = false, color = 'teal' }) { return <span className={`avatar ${small ? 'small' : ''} ${color}`}>{initials(name)}</span> }
+
+function Modal({ title, subtitle, children, onClose, wide = false, drawer = false }) {
+  const box = useRef(null)
+  useEffect(() => {
+    const previous = document.activeElement, before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    box.current?.querySelector('button, input, select, textarea, [tabindex="0"]')?.focus()
+    function keyboard(e) {
+      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      if (e.key !== 'Tab') return
+      const items = [...box.current.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]')].filter(el => el.getClientRects().length)
+      if (!items.length) return
+      if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1).focus() }
+      else if (!e.shiftKey && document.activeElement === items.at(-1)) { e.preventDefault(); items[0].focus() }
+    }
+    document.addEventListener('keydown', keyboard)
+    return () => { document.body.style.overflow = before; document.removeEventListener('keydown', keyboard); previous?.focus() }
+  }, [])
+  return <div className={`modal-backdrop ${drawer ? 'drawer-backdrop' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section ref={box} role="dialog" aria-modal="true" aria-label={title} className={`modal ${wide ? 'wide' : ''} ${drawer ? 'drawer' : ''}`}><header className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={21}/></button></header>{children}</section></div>
 }
 
-function App() {
-  const [session, setSession] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [message, setMessage] = useState('')
-  const [context, setContext] = useState(null)
-  const [activeOrg, setActiveOrg] = useState(null)
-  const [dashboard, setDashboard] = useState(emptyDashboard)
-
+export default function App() {
+  const [state, setState] = useState(loadState)
+  const [actorId, setActorId] = useState(loadActor)
+  const [page, setPage] = useState('overview')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [programFilter, setProgramFilter] = useState('all')
+  const [selectedId, setSelectedId] = useState(null)
+  const [dialog, setDialog] = useState(null)
+  const [toast, setToast] = useState(null)
+  const [storageWarning, setStorageWarning] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const stateRef = useRef(state)
+  const actor = state.users.find(x => x.id === actorId) || state.users.find(x => x.id === 'admin-1')
+  const cases = useMemo(() => visibleCases(state, actor.id), [state, actor.id])
+  const selected = cases.find(x => x.id === selectedId)
+  const isPending = actor.approvalStatus === 'pending', isAdmin = actor.role === 'admin'
+  const canCreate = isAdmin || actor.role === 'clinic'
+  const caseIds = new Set(cases.map(c => c.id))
+  const events = state.audit.filter(e => isAdmin || caseIds.has(e.caseId))
+  const counts = {
+    active: cases.filter(c => c.status !== 'cancelled').length,
+    attention: cases.filter(c => ['received', 'needs_information', 'ready_to_assign'].includes(c.status)).length,
+    waiting: cases.filter(c => c.status === 'allocated').length,
+    progress: cases.filter(c => ['accepted', 'in_progress'].includes(c.status)).length,
+  }
+  const filtered = cases.filter(c => (statusFilter === 'all' || c.status === statusFilter || (statusFilter === 'attention' && ['received', 'needs_information', 'ready_to_assign'].includes(c.status)) || (statusFilter === 'underway' && ['accepted','in_progress'].includes(c.status))) && (programFilter === 'all' || c.program === programFilter) && (!search || `${c.id} ${c.patientName} ${c.clinicName || ''} ${c.postcode} ${c.program}`.toLowerCase().includes(search.toLowerCase()))).sort((a,b) => b.createdAt.localeCompare(a.createdAt))
+  useEffect(() => { stateRef.current = state; try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); setStorageWarning(false) } catch { setStorageWarning(true) } }, [state])
+  useEffect(() => { try { localStorage.setItem(ACTOR_KEY, actorId) } catch {} }, [actorId])
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session ?? null)
-      setLoading(false)
-    })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-    })
-    return () => listener.subscription.unsubscribe()
+    function sync(e) { if (e.key === STORAGE_KEY && e.newValue) { try { const next = JSON.parse(e.newValue); if (isSavedState(next)) { stateRef.current = next; setState(next) } } catch {} } }
+    window.addEventListener('storage', sync); return () => window.removeEventListener('storage', sync)
   }, [])
-
-  useEffect(() => {
-    if (session) loadContext()
-    else {
-      setContext(null)
-      setActiveOrg(null)
-      setDashboard(emptyDashboard)
-    }
-  }, [session])
-
-  useEffect(() => {
-    if (activeOrg?.organization_id) loadDashboard(activeOrg.organization_id)
-  }, [activeOrg?.organization_id])
-
-  async function loadContext() {
-    setLoading(true)
-    const { data, error } = await supabase.rpc('get_my_hmr_context')
-    if (error) setMessage(error.message)
-    else {
-      setContext(data)
-      if (data?.organizations?.length) setActiveOrg(data.organizations[0])
-    }
-    setLoading(false)
+  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 6000); return () => clearTimeout(id) }, [toast])
+  function navigate(next, filter = 'all') { setPage(next); setStatusFilter(filter); setMobileOpen(false) }
+  function changeActor(id) { setActorId(id); setSelectedId(null); setDialog(null); setSearch(''); setStatusFilter('all'); setProgramFilter('all'); setPage('overview') }
+  function command(type, payload = {}, target = selected) {
+    let current = stateRef.current
+    try { const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); if (isSavedState(stored) && stored.revision > current.revision) current = stored } catch {}
+    const next = applyCommand(current, actor.id, { type, caseId: target?.id, expectedVersion: target?.version, payload }, new Date().toISOString())
+    stateRef.current = next; setState(next); return next
   }
-
-  async function loadDashboard(orgId) {
-    setLoading(true)
-    const { data, error } = await supabase.rpc('get_pharmacist_dashboard', { target_org: orgId })
-    if (error) setMessage(error.message)
-    else setDashboard(data ?? emptyDashboard)
-    setLoading(false)
-  }
-
-  if (loading && !session) return <FullLoader />
-  if (!session) return <AuthScreen setMessage={setMessage} message={message} />
-
-  if (!context?.organizations?.length) {
-    return <OrganizationSetup onCreated={loadContext} message={message} setMessage={setMessage} />
-  }
-
-  return (
-    <div className="app-shell">
-      <Sidebar onSignOut={() => supabase.auth.signOut()} />
-      <main className="main-content">
-        <Header context={context} activeOrg={activeOrg} setActiveOrg={setActiveOrg} />
-        <section className="content-wrap">
-          <div className="hero-row">
-            <div>
-              <span className="eyebrow">HMR CONNECT</span>
-              <h1>Pharmacist Dashboard</h1>
-              <p>One continuous HMR episode from referral to report, PPA claim and follow-up.</p>
-            </div>
-            <button className="primary-btn" onClick={() => setMessage('Referral creation UI is the next screen in Phase 2.')}>
-              <Plus size={18}/> New HMR
-            </button>
-          </div>
-
-          {message && <div className="notice">{message}</div>}
-
-          <KpiGrid dashboard={dashboard} />
-
-          <div className="split-grid">
-            <WorkflowPanel dashboard={dashboard} />
-            <ClaimPanel dashboard={dashboard} />
-          </div>
-
-          <RecentCases cases={dashboard.recent_cases ?? []} onRefresh={() => loadDashboard(activeOrg.organization_id)} />
-        </section>
+  function complete(type, payload, message, target) { try { const next = command(type, payload, target); setToast({ kind: 'success', text: message }); return next } catch (error) { setToast({ kind: 'error', text: error.message }); throw error } }
+  function reset() { const fresh = createInitialState(new Date().toISOString()); stateRef.current = fresh; setState(fresh); setSelectedId(null); setDialog(null); setToast({ kind: 'success', text: 'Test workspace reset to the original sample cases.' }) }
+  const viewTitles = { overview: 'Care, coordinated.', referrals: actor.role === 'pharmacist' ? 'Your assigned referrals' : 'Referral workspace', network: 'Your pharmacist network', activity: 'A clear record of every step', roadmap: 'Building Pharmassist, together' }
+  const viewSubtitles = { overview: 'One workspace. Every referral. A clear next step.', referrals: 'Review, allocate and follow the progress of every referral.', network: 'Approved professionals, availability and current workload.', activity: 'Every successful workflow change is recorded with its actor and time.', roadmap: 'A working foundation for your HMR and RMMR service.' }
+  return <div className="app-shell">
+    {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)}/>}
+    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+      <button className="brand" onClick={() => navigate('overview')} aria-label="Pharmassist overview"><span className="brand-mark"><Plus size={26} strokeWidth={3}/><span/></span><span>pharmassist<span className="brand-sub">CONNECTED CARE</span></span></button>
+      <div className="workspace-name"><span className="workspace-icon"><HeartPulse size={19}/></span><span>Care workspace<small>HMR & RMMR</small></span></div>
+      <p className="nav-heading">WORKSPACE</p>
+      <nav aria-label="Main navigation">{NAV.filter(n => (!n.admin || isAdmin) && (!isPending || n.id === 'overview')).map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} onClick={() => navigate(item.id)} aria-current={page === item.id ? 'page' : undefined}><item.icon size={20}/><span>{item.label}</span>{item.id === 'referrals' && counts.active > 0 && <span className="nav-count">{counts.active}</span>}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.3</span><h3>Your workflow starts here.</h3><p>Explore the clinic, admin and pharmacist views.</p><button onClick={() => setDialog('guide')}>How to try it<HelpCircle size={15}/></button></div><button className={`nav-item ${page === 'roadmap' ? 'active' : ''}`} onClick={() => navigate('roadmap')}><BookOpen size={19}/><span>Build roadmap</span></button><button className="nav-item muted" onClick={() => setDialog('reset')}><RotateCcw size={18}/><span>Reset test workspace</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Private development preview</span></div></div>
+    </aside>
+    <div className="main-shell">
+      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={22}/></button><span className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{page === 'overview' ? 'Overview' : page === 'network' ? 'Pharmacists' : page === 'roadmap' ? 'Build roadmap' : page === 'activity' ? 'Activity log' : 'Referrals'}</strong></span></div><div className="topbar-right"><span className="preview-label"><span/> Test workspace</span><div className="role-select"><Avatar name={actor.name} small/><label htmlFor="role-select"><span>Preview as</span><select id="role-select" aria-label="Preview as" value={actor.id} onChange={e => changeActor(e.target.value)}>{state.users.map(u => <option value={u.id} key={u.id}>{roleLabel(u)} · {u.name}</option>)}</select><ChevronDown size={14}/></label></div></div></header>
+      <main className="content">
+        <div className="preview-note"><ShieldCheck size={16}/><p><strong>Fictional test records.</strong> Roles are simulated. Changes stay in this browser.</p><button onClick={() => setDialog('guide')}>About this build</button></div>
+        {storageWarning && <div className="error-banner" role="alert">Your browser is blocking local storage. Changes are available for this visit but may not survive a refresh.</div>}
+        <div className="page-heading"><div><p className="eyebrow">PHARMASSIST / {roleLabel(actor).toUpperCase()}</p><h1>{viewTitles[page]}</h1><p>{viewSubtitles[page]}</p></div><div className="heading-actions"><span className="today"><CalendarDays size={17}/>{new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Melbourne' })}</span>{canCreate && <button className="button primary" onClick={() => setDialog('new')}><Plus size={18}/>New referral</button>}</div></div>
+        {page === 'roadmap' ? <Roadmap/> : isPending ? <PendingView actor={actor}/> : <>
+          {page === 'overview' && <>
+            <section className="metrics" aria-label="Referral totals">{[{ label: 'Active referrals', value: counts.active, icon: ClipboardList, hint: 'Across your workspace', filter: 'all' }, { label: 'Need attention', value: counts.attention, icon: Clock3, hint: 'Review or allocation', filter: 'attention', accent: true }, { label: 'Awaiting acceptance', value: counts.waiting, icon: Users, hint: 'Allocated to a pharmacist', filter: 'allocated' }, { label: 'Underway', value: counts.progress, icon: Stethoscope, hint: 'Accepted or in review', filter: 'underway' }].map(metric => <button key={metric.label} className={`metric ${metric.accent ? 'accent' : ''}`} onClick={() => navigate('referrals', metric.filter)}><span className="metric-label">{metric.label}<metric.icon size={18}/></span><strong>{metric.value.toString().padStart(2, '0')}</strong><span className="metric-hint">{metric.hint}</span></button>)}</section>
+            <div className="overview-grid"><section className="focus-card"><div className="focus-copy"><span className="focus-kicker"><span className="pulse-mark"/>YOUR NEXT STEP</span><h2>{actor.role === 'pharmacist' ? counts.waiting ? 'Your next review is waiting.' : 'Make room for better care.' : counts.attention ? 'A little attention.\nA lot of progress.' : 'Your referrals are moving.'}</h2><p>{actor.role === 'pharmacist' ? `${counts.waiting} allocated referral${counts.waiting === 1 ? '' : 's'} to respond to. Review each case before accepting.` : `${counts.attention} referral${counts.attention === 1 ? '' : 's'} need review, missing information or allocation.`}</p><button className="button light" onClick={() => navigate('referrals', actor.role === 'pharmacist' ? 'allocated' : 'attention')}>{actor.role === 'pharmacist' ? 'View allocations' : 'Open review queue'}</button></div><div className="care-illustration" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="care-sheet"><span className="sheet-check"><Check size={22}/></span><span className="sheet-title"/><span className="sheet-line"/><span className="sheet-line short"/><span className="sheet-divider"/><span className="sheet-person"/><span className="sheet-bottom"/></div><span className="floating-cross"><Plus size={27} strokeWidth={2.5}/></span><span className="floating-heart"><HeartPulse size={24}/></span></div></section>
+              <section className="panel flow-panel"><div className="section-title"><div><p className="eyebrow">AT A GLANCE</p><h2>Referral progress</h2></div><ListChecks size={20}/></div><div className="pipeline">{[{ label: 'Review & prepare', states: ['received', 'needs_information', 'ready_to_assign'], color: 'blue' }, { label: 'Allocated', states: ['allocated'], color: 'violet' }, { label: 'Accepted', states: ['accepted'], color: 'teal' }, { label: 'Review underway', states: ['in_progress'], color: 'green' }].map(group => { const value = cases.filter(c => group.states.includes(c.status)).length; return <div className="pipeline-row" key={group.label}><div><span>{group.label}</span><strong>{value}</strong></div><div className="pipeline-track"><span className={group.color} style={{ width: `${counts.active ? value / counts.active * 100 : 0}%` }}/></div></div> })}</div><p className="panel-footnote">Totals reflect your current test referrals</p></section></div>
+          </>}
+          {(page === 'overview' || page === 'referrals') && <section className="panel referrals-panel"><div className="section-title"><div><p className="eyebrow">{page === 'overview' ? 'YOUR WORKSPACE' : 'REFERRAL QUEUE'}</p><h2>{page === 'overview' ? 'Recent referrals' : 'All referrals'} <span className="count-pill">{filtered.length}</span></h2></div>{page === 'overview' ? <button className="text-button" onClick={() => navigate('referrals')}>View all referrals</button> : <span className="subtle"><Filter size={15}/> Filter your view</span>}</div><div className="table-tools"><label className="search-input"><Search size={18}/><input aria-label="Search referrals" placeholder="Search name, referral ID or postcode…" value={search} onChange={e => setSearch(e.target.value)}/>{search && <button className="clear-search" onClick={() => setSearch('')} aria-label="Clear search"><X size={14}/></button>}</label><div className="filter-controls"><label className="select-wrap"><select aria-label="Filter service" value={programFilter} onChange={e => setProgramFilter(e.target.value)}><option value="all">All services</option><option>HMR</option><option>RMMR</option></select><ChevronDown size={14}/></label><label className="select-wrap"><select aria-label="Filter status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="attention">Needs attention</option><option value="underway">Underway</option>{Object.entries(STATUS_META).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</select><ChevronDown size={14}/></label></div></div><ReferralTable cases={page === 'overview' ? filtered.slice(0, 6) : filtered} users={state.users} onOpen={setSelectedId}/><footer className="table-footer"><span>{filtered.length === 0 ? 'No matching referrals' : `Showing ${page === 'overview' ? Math.min(6, filtered.length) : filtered.length} of ${filtered.length} referrals`}</span><span><span className="tiny-dot"/> {storageWarning ? 'Session only' : 'Saved in this browser'}</span></footer></section>}
+          {page === 'overview' && <section className="bottom-summary"><div><span className="summary-icon"><ShieldCheck size={20}/></span><div><h3>Every change has a history.</h3><p>Referral reviews, allocations and responses appear in the activity log.</p></div></div><button className="text-button" onClick={() => navigate('activity')}>View activity</button></section>}
+          {page === 'network' && isAdmin && <Network state={state} onProfile={user => setDialog({ profile: user })}/>}
+          {page === 'activity' && <section className="panel activity-panel"><div className="section-title"><div><p className="eyebrow">WORKFLOW HISTORY</p><h2>Activity log <span className="count-pill">{events.length}</span></h2></div><span className="subtle">Test activity · this browser</span></div><EventList events={events} users={state.users} onOpen={id => { if (caseIds.has(id)) setSelectedId(id) }}/><p className="audit-note">This development log is browser data. Production audit storage will be enforced on the server.</p></section>}
+        </>}
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Development build 0.3 · Fictional data only</span></footer>
       </main>
     </div>
-  )
+    {toast && <div className={`toast ${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>{toast.kind === 'success' ? <CheckCircle2 size={20}/> : <HelpCircle size={20}/>}<span>{toast.text}</span><button onClick={() => setToast(null)} aria-label="Dismiss message"><X size={16}/></button></div>}
+    {dialog === 'new' && <NewReferral actor={actor} users={state.users} onClose={() => setDialog(null)} onCreate={payload => { const next = complete('CREATE_REFERRAL', payload, 'Test referral created and added to the review queue.'); const fresh = next.cases.at(-1); setDialog(null); navigate('referrals'); setSearch(''); setProgramFilter('all'); if (fresh) setSelectedId(fresh.id) }}/ >}
+    {selected && <CaseDrawer key={selected.id + ':' + actor.id} item={selected} state={state} actor={actor} onClose={() => setSelectedId(null)} onCommand={(type, payload, message) => complete(type, payload, message, selected)}/>}
+    {dialog === 'guide' && <Modal title="Try the Pharmassist workflow" subtitle="A complete first step, using fictional records." onClose={() => setDialog(null)}><div className="modal-body"><ol className="guide-steps"><li><span>1</span><div><h3>Create a referral</h3><p>Choose the Clinic preview and select New referral. Use a name beginning with TEST.</p></div></li><li><span>2</span><div><h3>Review and allocate</h3><p>Switch to Administrator. Open the referral, record test evidence, mark it ready and choose an approved pharmacist.</p></div></li><li><span>3</span><div><h3>Respond as the pharmacist</h3><p>Choose that pharmacist in Preview as. Accept and start the review, or decline with a reason.</p></div></li><li><span>4</span><div><h3>Check the record</h3><p>Open Activity to see the changes. Refresh the page to check that the test workspace was retained.</p></div></li></ol><div className="info-box"><ShieldCheck size={19}/><p>This is a browser-local development preview. Role selection demonstrates workflows; it is not secure account access. No documents, messages, claims or payments are sent.</p></div></div><div className="modal-actions"><button className="button primary" onClick={() => setDialog(null)}>Explore workspace</button></div></Modal>}
+    {dialog === 'reset' && <Modal title="Reset the test workspace?" subtitle="This only affects this browser’s demonstration records." onClose={() => setDialog(null)}><div className="modal-body"><p>Added referrals, notes, allocations and activity will be replaced with the original fictional sample data.</p></div><div className="modal-actions"><button className="button secondary" onClick={() => setDialog(null)}>Keep my changes</button><button className="button primary" onClick={reset}>Reset test workspace</button></div></Modal>}
+    {dialog?.profile && <Modal title={dialog.profile.name} subtitle="Fictional pharmacist profile" onClose={() => setDialog(null)}><div className="modal-body"><dl className="detail-grid"><div><dt>Approval</dt><dd>{dialog.profile.approvalStatus === 'approved' ? 'Approved for demo allocations' : 'Pending · cannot receive referrals'}</dd></div><div><dt>Availability</dt><dd>{dialog.profile.availability || 'Not recorded'}</dd></div><div><dt>Service postcodes</dt><dd>{dialog.profile.postcodes?.join(', ') || 'Not recorded'}</dd></div><div><dt>Working capacity</dt><dd>{dialog.profile.capacity} active cases</dd></div></dl><p className="field-hint">Capacity is a demonstration workload preference, not a program claiming limit.</p></div><div className="modal-actions"><button className="button primary" onClick={() => setDialog(null)}>Done</button></div></Modal>}
+  </div>
 }
 
-function FullLoader() {
-  return <div className="loader-page"><div className="spinner"/><p>Loading HMR Connect…</p></div>
+function ReferralTable({ cases, users, onOpen }) {
+  if (!cases.length) return <div className="empty-state"><ClipboardList size={33}/><h3>No referrals in this view</h3><p>Try a different filter, or create a test referral to start.</p></div>
+  return <div className="table-scroll"><table className="referral-table"><thead><tr><th>Patient / referral</th><th>Service</th><th>Status</th><th>Pharmacist</th><th>Received</th><th><span className="sr-only">Open</span></th></tr></thead><tbody>{cases.map(item => { const pharmacist = users.find(u => u.id === item.assignedTo); return <tr key={item.id}><td><button className="patient-cell" onClick={() => onOpen(item.id)}><Avatar name={item.patientName}/><span><strong>{item.patientName}</strong><small>{item.id} <span>·</span> {item.postcode}</small></span></button></td><td><span className={`service-chip ${item.program === 'RMMR' ? 'residential' : ''}`}>{item.program}</span></td><td><Badge status={item.status}/></td><td>{pharmacist ? <span className="pharmacist-cell"><Avatar name={pharmacist.name} small color="gray"/><span>{pharmacist.name.replace(' · Demo','')}</span></span> : <span className="unassigned">Unallocated</span>}</td><td className="date-cell">{dateLabel(item.createdAt)}</td><td><button className="icon-button table-open" onClick={() => onOpen(item.id)} aria-label={`Open referral ${item.id}`}><ChevronRight size={19}/></button></td></tr> })}</tbody></table></div>
 }
 
-function AuthScreen({ setMessage, message }) {
-  const [mode, setMode] = useState('signin')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e) {
-    e.preventDefault()
-    setBusy(true)
-    setMessage('')
-    const result = mode === 'signin'
-      ? await supabase.auth.signInWithPassword({ email, password })
-      : await supabase.auth.signUp({ email, password, options: { data: { full_name: email.split('@')[0] } } })
-    if (result.error) setMessage(result.error.message)
-    else if (mode === 'signup') setMessage('Account created. Check your email if confirmation is enabled, then sign in.')
-    setBusy(false)
-  }
-
-  return (
-    <div className="auth-page">
-      <div className="auth-brand">
-        <div className="brand-mark">HC</div>
-        <h1>HMR Connect</h1>
-        <p>Making Home Medication Reviews more convenient.</p>
-        <div className="auth-features">
-          <div><ShieldCheck/> Secure clinical workspace</div>
-          <div><Stethoscope/> Pharmacist-led HMR workflow</div>
-          <div><WalletCards/> PPA claim-ready architecture</div>
-        </div>
-      </div>
-      <form className="auth-card" onSubmit={submit}>
-        <h2>{mode === 'signin' ? 'Welcome back' : 'Create your account'}</h2>
-        <p>{mode === 'signin' ? 'Sign in to your HMR workspace.' : 'Start your HMR Connect workspace.'}</p>
-        <label>Email</label>
-        <input type="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="pharmacist@example.com"/>
-        <label>Password</label>
-        <input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} placeholder="Minimum 8 characters"/>
-        {message && <div className="form-message">{message}</div>}
-        <button className="primary-btn full" disabled={busy}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}</button>
-        <button type="button" className="link-btn" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
-          {mode === 'signin' ? 'Need an account? Create one' : 'Already have an account? Sign in'}
-        </button>
-        <small>Development environment only — do not enter real patient information yet.</small>
-      </form>
-    </div>
-  )
+function NewReferral({ actor, users, onClose, onCreate }) {
+  const [form, setForm] = useState({ patientName: 'TEST ', program: 'HMR', postcode: '', referralDate: localDate(), clinicId: actor.role === 'clinic' ? actor.clinicId : 'clinic-1', reason: '', consent: 'pending', originalReferral: false, facilityName: '' })
+  const [error, setError] = useState('')
+  const update = (field, value) => setForm(previous => ({ ...previous, [field]: value }))
+  function submit(e) { e.preventDefault(); setError(''); try { onCreate(form) } catch (err) { setError(err.message) } }
+  return <Modal title="Create a test referral" subtitle="Start the review process with a fictional patient." onClose={onClose} wide><form onSubmit={submit}><div className="modal-body"><div className="form-note"><FilePlus2 size={18}/><span>Use fictional information only. This form does not upload or send a clinical referral.</span></div>{error && <div className="error-banner" role="alert">{error}</div>}<div className="form-grid"><label className="field full"><span>Fictional patient name <b>*</b></span><input value={form.patientName} onChange={e => update('patientName', e.target.value)} required maxLength={100} placeholder="TEST Alex Example"/><small>Begin the name with TEST so this record is clearly a sample.</small></label><label className="field"><span>Review service <b>*</b></span><div className="select-wrap"><select value={form.program} onChange={e => update('program', e.target.value)}><option value="HMR">HMR · Home Medicines Review</option><option value="RMMR">RMMR · Residential review</option></select><ChevronDown size={15}/></div></label><label className="field"><span>Postcode <b>*</b></span><input value={form.postcode} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} onChange={e => update('postcode', e.target.value)} placeholder="e.g. 3336" required/></label><label className="field"><span>Referral issue date <b>*</b></span><input type="date" value={form.referralDate} onChange={e => update('referralDate', e.target.value)} required/></label>{actor.role === 'admin' ? <label className="field"><span>Referring clinic <b>*</b></span><div className="select-wrap"><select value={form.clinicId} onChange={e => update('clinicId', e.target.value)}>{users.filter(u => u.role === 'clinic').map(u => <option key={u.id} value={u.clinicId}>{u.clinicName}</option>)}</select><ChevronDown size={15}/></div></label> : <label className="field"><span>Referring clinic</span><input value={actor.clinicName} disabled/></label>}{form.program === 'RMMR' && <label className="field full"><span>Fictional residential facility <b>*</b></span><input value={form.facilityName} onChange={e => update('facilityName', e.target.value)} required maxLength={120} placeholder="TEST Garden Residence"/></label>}<label className="field full"><span>Reason for the test referral <b>*</b></span><textarea value={form.reason} onChange={e => update('reason', e.target.value)} required minLength={5} maxLength={1000} rows={3} placeholder="For example: sample review after a change in the medicine list."/></label></div><fieldset className="evidence-box"><legend>Test evidence checklist</legend><label className="check-field"><input type="checkbox" checked={form.originalReferral} onChange={e => update('originalReferral', e.target.checked)}/><span>Original referral recorded in this test scenario<small>No document is uploaded in this build.</small></span></label><label className="check-field"><input type="checkbox" checked={form.consent === 'documented'} onChange={e => update('consent', e.target.checked ? 'documented' : 'pending')}/><span>Consent documented in this test scenario<small>Missing evidence can be resolved during admin review.</small></span></label></fieldset></div><div className="modal-actions"><button className="button secondary" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit"><Plus size={17}/>Create test referral</button></div></form></Modal>
 }
 
-function OrganizationSetup({ onCreated, message, setMessage }) {
-  const [name, setName] = useState('HMR Connect')
-  const [slug, setSlug] = useState('hmr-connect')
-  const [busy, setBusy] = useState(false)
-
-  async function create(e) {
-    e.preventDefault()
-    setBusy(true)
-    setMessage('')
-    const { error } = await supabase.rpc('create_my_organization', { org_name: name, org_slug: slug })
-    if (error) setMessage(error.message)
-    else await onCreated()
-    setBusy(false)
-  }
-
-  return (
-    <div className="setup-page">
-      <form className="setup-card" onSubmit={create}>
-        <div className="brand-mark">HC</div>
-        <span className="eyebrow">FIRST-TIME SETUP</span>
-        <h1>Create your HMR organization</h1>
-        <p>This organization becomes the secure workspace for pharmacists, doctors, patients and HMR episodes.</p>
-        <label>Organization name</label>
-        <input value={name} onChange={e => setName(e.target.value)} required />
-        <label>Workspace slug</label>
-        <input value={slug} onChange={e => setSlug(e.target.value)} required />
-        {message && <div className="form-message">{message}</div>}
-        <button className="primary-btn full" disabled={busy}>{busy ? 'Creating…' : 'Create workspace'}</button>
-        <small>Use synthetic/test patient data only during development.</small>
-      </form>
-    </div>
-  )
+function CaseDrawer({ item, state, actor, onClose, onCommand }) {
+  const [tab, setTab] = useState('details'), [action, setAction] = useState(null)
+  const [reason, setReason] = useState(''), [pharmacistId, setPharmacistId] = useState('pharm-1')
+  const [consent, setConsent] = useState(item.consent === 'documented'), [original, setOriginal] = useState(item.originalReferral)
+  const [note, setNote] = useState(''), [error, setError] = useState('')
+  const assigned = state.users.find(u => u.id === item.assignedTo)
+  const isAdmin = actor.role === 'admin', isAssigned = actor.id === item.assignedTo && actor.approvalStatus === 'approved'
+  const preAccepted = ['received', 'needs_information', 'ready_to_assign', 'allocated'].includes(item.status)
+  const eligible = state.pharmacists.filter(p => p.approvalStatus === 'approved')
+  const events = state.audit.filter(e => e.caseId === item.id)
+  const milestones = [{ label: 'Received', level: 0 }, { label: 'Reviewed', level: 1 }, { label: 'Allocated', level: 2 }, { label: 'Accepted', level: 3 }, { label: 'In review', level: 4 }]
+  const current = { received: 0, needs_information: 0, ready_to_assign: 1, allocated: 2, accepted: 3, in_progress: 4, cancelled: -1 }[item.status]
+  function run(type, payload, success) { setError(''); try { onCommand(type, payload, success); setAction(null); setReason(''); setNote('') } catch (e) { setError(e.message) } }
+  function chooseAction(value) { setAction(value); setReason(''); setError('') }
+  return <Modal title={item.patientName} subtitle={`${item.id} · ${item.program} · Fictional case`} onClose={onClose} drawer><div className="drawer-status"><Badge status={item.status}/><span className="subtle">Version {item.version}</span></div><div className="milestone-track">{milestones.map(m => <div key={m.label} className={current >= m.level ? 'done' : ''}><span>{current > m.level ? <Check size={12}/> : <span/>}</span><small>{m.label}</small></div>)}</div><div className="tabs"><button className={tab === 'details' ? 'active' : ''} onClick={() => setTab('details')}>Referral details</button><button className={tab === 'activity' ? 'active' : ''} onClick={() => setTab('activity')}>Activity <span>{events.length}</span></button></div><div className="drawer-body">{error && <div className="error-banner" role="alert">{error}</div>}
+    {tab === 'details' ? <>
+      <dl className="detail-grid"><div><dt>Referring clinic</dt><dd>{item.clinicName}</dd></div><div><dt>Postcode</dt><dd>{item.postcode}</dd></div><div><dt>Referral issue date</dt><dd>{dateLabel(item.referralDate, { year: 'numeric' })}</dd></div><div><dt>Allocated pharmacist</dt><dd>{assigned?.name || 'Awaiting allocation'}</dd></div>{item.facilityName && <div className="full"><dt>Residential facility</dt><dd>{item.facilityName}</dd></div>}</dl>
+      <section className="detail-section"><h3>Reason for referral</h3><p className="reason-text">{item.reason}</p></section>
+      <section className="detail-section"><h3>Referral evidence</h3><div className="evidence-row"><span><FileText size={17}/> Original referral</span><span className={`mini-state ${item.originalReferral ? 'ok' : 'missing'}`}>{item.originalReferral ? 'Recorded for demo' : 'Missing'}</span></div><div className="evidence-row"><span><ShieldCheck size={17}/> Consent</span><span className={`mini-state ${item.consent === 'documented' ? 'ok' : 'missing'}`}>{item.consent === 'documented' ? 'Documented for demo' : 'Pending'}</span></div><p className="field-hint">These are test evidence flags. Document upload and verification are planned.</p></section>
+      {item.informationRequest && item.status === 'needs_information' && <div className="info-box"><MessageSquareText size={19}/><p><strong>Information requested:</strong> {typeof item.informationRequest === 'string' ? item.informationRequest : item.informationRequest.reason}</p></div>}
+      {item.status !== 'cancelled' && <section className="case-actions"><span className="eyebrow">NEXT STEP</span>
+        {isAdmin && ['received', 'needs_information'].includes(item.status) && <><h3>Review this referral</h3><p>Check that the test referral and consent are recorded before allocating a pharmacist.</p><button className="button primary" onClick={() => chooseAction('ready')}><ClipboardCheck size={17}/>Review checklist</button></>}
+        {isAdmin && item.status === 'ready_to_assign' && <><h3>Choose an approved pharmacist</h3><p>The selected pharmacist can accept or decline your allocation.</p><button className="button primary" onClick={() => chooseAction('assign')}><Users size={17}/>Allocate pharmacist</button></>}
+        {isAdmin && item.status === 'allocated' && <><h3>Awaiting pharmacist response</h3><p>{assigned?.name} can now accept or decline this referral.</p><div className="quiet-note">Use Preview as to try the allocated pharmacist’s view.</div></>}
+        {isAdmin && ['accepted', 'in_progress'].includes(item.status) && <><h3>{item.status === 'accepted' ? 'The referral is accepted' : 'The review is underway'}</h3><p>{assigned?.name} is responsible for this review. Report writing is the next development milestone.</p></>}
+        {isAssigned && item.status === 'allocated' && <><h3>Can you take this referral?</h3><p>Review the details before accepting. Declining returns it to the allocation queue.</p><div className="action-row"><button className="button primary" onClick={() => run('ACCEPT', {}, 'Referral accepted. You can now start the review.')}><Check size={17}/>Accept referral</button><button className="button secondary" onClick={() => chooseAction('decline')}>Decline</button></div></>}
+        {isAssigned && item.status === 'accepted' && <><h3>Ready to begin?</h3><p>Starting the review records its progress. The interview and report editor are planned for a later build.</p><button className="button primary" onClick={() => run('START_REVIEW', {}, 'Review started and recorded in the activity log.')}><Stethoscope size={17}/>Start review</button></>}
+        {isAssigned && item.status === 'in_progress' && <><h3>Your review has started</h3><p>Add workflow notes below. The clinical interview, report editor and sign-off are planned milestones.</p></>}
+        {actor.role === 'clinic' && <><h3>{item.status === 'needs_information' ? 'Additional information requested' : 'Your referral is being coordinated'}</h3><p>{item.status === 'needs_information' ? 'Read the admin request in Activity. Add a test note below to record your response.' : 'Track the review here. Allocation and pharmacist responses will appear in Activity.'}</p></>}
+        {action === 'ready' && <form className="inline-action" onSubmit={e => { e.preventDefault(); run('MARK_READY', { consent: consent ? 'documented' : 'pending', originalReferral: original }, 'Referral reviewed and ready for allocation.') }}><label className="check-field"><input type="checkbox" checked={original} onChange={e => setOriginal(e.target.checked)}/><span>Original referral recorded for this test</span></label><label className="check-field"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/><span>Consent documented for this test</span></label><button className="button primary" type="submit">Mark ready for allocation</button></form>}
+        {action === 'assign' && <form className="inline-action" onSubmit={e => { e.preventDefault(); run('ASSIGN', { pharmacistId }, 'Pharmacist allocated. The referral is awaiting acceptance.') }}><label className="field"><span>Approved pharmacist</span><div className="select-wrap"><select value={pharmacistId} onChange={e => setPharmacistId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name} · {p.availability}</option>)}</select><ChevronDown size={15}/></div></label><p className="field-hint">Coverage: {eligible.find(p => p.id === pharmacistId)?.postcodes?.join(', ')}. Postcodes are advisory in this preview.</p><button className="button primary" type="submit">Confirm allocation</button></form>}
+        {['information', 'decline', 'cancel'].includes(action) && <form className="inline-action" onSubmit={e => { e.preventDefault(); const types = { information: 'REQUEST_INFORMATION', decline: 'DECLINE', cancel: 'CANCEL' }; const messages = { information: 'Information request recorded.', decline: 'Referral returned to the allocation queue.', cancel: 'Test referral cancelled.' }; run(types[action], { reason }, messages[action]) }}><label className="field"><span>{action === 'information' ? 'What information is missing?' : 'Reason'}</span><textarea value={reason} onChange={e => setReason(e.target.value)} required minLength={3} maxLength={1000} rows={3}/></label><div className="action-row"><button className="button primary" type="submit">{action === 'information' ? 'Record request' : action === 'decline' ? 'Confirm decline' : 'Confirm cancellation'}</button><button className="button secondary" type="button" onClick={() => setAction(null)}>Back</button></div></form>}
+        {preAccepted && <div className="secondary-actions">{isAdmin && item.status !== 'allocated' && <button onClick={() => chooseAction('information')}>Request information</button>}{(isAdmin || actor.role === 'clinic') && <button onClick={() => chooseAction('cancel')}>Cancel referral</button>}</div>}
+      </section>}
+      {item.status === 'cancelled' && <div className="info-box"><ClipboardCheck size={20}/><p>This test referral was cancelled. Its history is retained in Activity.</p></div>}
+      <section className="detail-section"><h3>Workflow notes <span className="count-pill">{item.notes.length}</span></h3>{item.notes.length ? <div className="notes-list">{item.notes.map(n => <div key={n.id}><p>{n.text}</p><span>{n.authorName} · {dateLabel(n.createdAt)}</span></div>)}</div> : <p className="field-hint">Record coordination details for this test case.</p>}{item.status !== 'cancelled' && <form onSubmit={e => { e.preventDefault(); run('ADD_NOTE', { text: note }, 'Workflow note saved.') }}><label className="field"><span className="sr-only">Add a workflow note</span><textarea placeholder="Add a fictional workflow note…" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} minLength={3} rows={3} required/></label><button className="button secondary small-button" type="submit"><MessageSquareText size={16}/>Save note</button></form>}</section>
+    </> : <EventList events={events} users={state.users}/>}
+  </div><div className="drawer-footer"><span><ShieldCheck size={15}/> Test workflow · no clinical actions sent</span><button className="button secondary small-button" onClick={onClose}>Close</button></div></Modal>
 }
 
-function Sidebar({ onSignOut }) {
-  return (
-    <aside className="sidebar">
-      <div className="logo-block"><div className="brand-mark small">HC</div><div><strong>HMR Connect</strong><span>Clinical workspace</span></div></div>
-      <nav>
-        <a className="active"><Home/> Dashboard</a>
-        <a><FileText/> Referrals</a>
-        <a><Users/> Patients</a>
-        <a><Activity/> Interviews</a>
-        <a><ClipboardCheck/> Reports</a>
-        <a><WalletCards/> PPA Claim Centre</a>
-      </nav>
-      <div className="sidebar-bottom">
-        <div className="secure-card"><ShieldCheck/><div><strong>Secure development mode</strong><span>No real patient data</span></div></div>
-        <button className="logout-btn" onClick={onSignOut}><LogOut/> Sign out</button>
-      </div>
-    </aside>
-  )
+function EventList({ events, users, onOpen }) {
+  const labels = { CREATE_REFERRAL: 'Referral created', REQUEST_INFORMATION: 'Information requested', MARK_READY: 'Ready for allocation', ASSIGN: 'Pharmacist allocated', ACCEPT: 'Referral accepted', DECLINE: 'Referral declined', START_REVIEW: 'Review started', CANCEL: 'Referral cancelled', ADD_NOTE: 'Workflow note added', SEED: 'Sample case created' }
+  if (!events.length) return <div className="empty-state"><Activity size={29}/><h3>No activity yet</h3><p>Your successful workflow changes will appear here.</p></div>
+  return <div className="event-list">{[...events].reverse().map(event => { const author = users.find(u => u.id === event.actorId); return <div className="event-item" key={event.id}><span className="event-icon"><Check size={14}/></span><div className="event-content"><div><strong>{labels[event.action] || event.action.replaceAll('_', ' ')}</strong><time dateTime={event.timestamp}>{dateLabel(event.timestamp)} · {timeLabel(event.timestamp)}</time></div><p>{author?.name || event.actorName || 'Demo setup'}{event.caseId && <> <span>·</span> {onOpen ? <button className="inline-link" onClick={() => onOpen(event.caseId)}>{event.caseId}</button> : event.caseId}</>}</p>{event.details?.reason && <blockquote>{event.details.reason}</blockquote>}{event.details?.pharmacistId && <p>Allocated to {users.find(u => u.id === event.details.pharmacistId)?.name || event.details.pharmacistId}</p>}</div></div> })}</div>
 }
 
-function Header({ context, activeOrg, setActiveOrg }) {
-  return (
-    <header className="topbar">
-      <div className="search-box"><Search size={17}/><input placeholder="Search patients, HMRs, claims…" disabled/></div>
-      <div className="topbar-right">
-        <select value={activeOrg?.organization_id || ''} onChange={e => setActiveOrg(context.organizations.find(o => o.organization_id === e.target.value))}>
-          {context.organizations.map(org => <option key={org.organization_id} value={org.organization_id}>{org.organization_name}</option>)}
-        </select>
-        <div className="user-chip"><div className="avatar">{(context.profile?.full_name || context.profile?.email || 'U').slice(0,1).toUpperCase()}</div><div><strong>{context.profile?.full_name || 'HMR User'}</strong><span>{activeOrg?.role}</span></div></div>
-      </div>
-    </header>
-  )
+function Network({ state, onProfile }) {
+  return <div className="network-grid">{state.pharmacists.map(p => { const assigned = state.cases.filter(c => c.assignedTo === p.id && c.status !== 'cancelled').length; return <article key={p.id} className="panel pharmacist-card"><div className="profile-top"><Avatar name={p.name}/><span className={`badge ${p.approvalStatus === 'approved' ? 'teal' : 'amber'}`}>{p.approvalStatus === 'approved' ? 'Approved' : 'Pending approval'}</span></div><h2>{p.name.replace(' · Demo','')}</h2><p className="profile-role">Pharmacist · Demo profile</p><div className="profile-data"><div><span>Availability</span><strong>{p.availability}</strong></div><div><span>Active referrals</span><strong>{assigned} <small>/ {p.capacity} capacity</small></strong></div><div><span>Service postcodes</span><strong>{p.postcodes?.join(', ') || 'Not set'}</strong></div></div><button className="button secondary" onClick={() => onProfile(p)}>View profile</button></article> })}<div className="network-note"><ShieldCheck size={20}/><p>Only approved pharmacists can receive an allocation. Capacity and postcode coverage are demonstration workload preferences.</p></div></div>
 }
-
-function KpiGrid({ dashboard }) {
-  const cards = [
-    ['New Referrals', dashboard.workflow?.new_referrals ?? 0, FileText, 'Awaiting validation'],
-    ['Interviews', dashboard.workflow?.interviews ?? 0, Activity, 'To book / in progress'],
-    ['Reports', dashboard.workflow?.reports_in_progress ?? 0, ClipboardCheck, 'Clinical review / draft'],
-    ['Follow-ups Due', dashboard.workflow?.follow_ups_due ?? 0, RefreshCw, 'Clinically indicated'],
-    ['Ready to Claim', dashboard.claims?.ready_to_claim ?? 0, WalletCards, 'PPA Claim Centre'],
-    ['Action Required', dashboard.claims?.action_required ?? 0, AlertTriangle, 'Claims needing attention'],
-  ]
-  return <div className="kpi-grid">{cards.map(([label,value,Icon,sub]) => <div className="kpi-card" key={label}><div className="kpi-icon"><Icon/></div><div><span>{label}</span><strong>{value}</strong><small>{sub}</small></div></div>)}</div>
-}
-
-function WorkflowPanel({ dashboard }) {
-  const w = dashboard.workflow ?? {}
+function PendingView({ actor }) { return <section className="panel pending-panel"><span className="pending-icon"><ShieldCheck size={35}/></span><p className="eyebrow">PHARMACIST ONBOARDING</p><h2>Your application is awaiting approval.</h2><p>{actor.name}, your demo account cannot access patient referrals or accept allocations until approved.</p><div className="pending-steps"><span><CheckCircle2 size={18}/>Profile received</span><span><Clock3 size={18}/>Credentials under review</span><span><Users size={18}/>Referral access pending</span></div><p className="field-hint">Use Preview as to explore an approved pharmacist’s view. Account approval is a separate production milestone.</p></section> }
+function Roadmap() {
   const rows = [
-    ['Total accessible HMR episodes', w.total_cases ?? 0],
-    ['New referrals', w.new_referrals ?? 0],
-    ['Interview workflow', w.interviews ?? 0],
-    ['Reports in progress', w.reports_in_progress ?? 0],
-    ['Follow-ups due', w.follow_ups_due ?? 0],
+    { title: 'Referral coordination', status: 'Working preview', done: true, text: 'Test intake, evidence checklist, admin allocation, pharmacist response, workflow notes and activity history.' },
+    { title: 'Secure accounts & records', status: 'Next foundation', text: 'Real clinic membership, pharmacist approvals, server-enforced permissions, database persistence and original document storage.' },
+    { title: 'The pharmacist workspace', status: 'Planned', text: 'Preparation, guided interview, medicine reconciliation, patient concerns and structured report drafting.' },
+    { title: 'Report review & doctor handover', status: 'Planned', text: 'Report revisions, pharmacist sign-off, secure delivery, receipt tracking and a separate doctor management plan.' },
+    { title: 'Follow-ups & claims', status: 'Planned', text: 'Scheduling, current versioned program rules and verified claim/payment integrations with recorded outcomes.' },
   ]
-  return <div className="panel"><div className="panel-head"><div><span className="eyebrow">CLINICAL WORKFLOW</span><h3>HMR Episode Pipeline</h3></div></div><div className="metric-list">{rows.map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></div>
+  return <section className="panel roadmap-panel"><div className="section-title"><div><p className="eyebrow">PRODUCT DEVELOPMENT</p><h2>From coordination to connected care</h2></div><span className="build-tag">BUILD 0.3</span></div><div className="roadmap-list">{rows.map((row, i) => <article key={row.title}><span className={`roadmap-icon ${row.done ? 'complete' : ''}`}>{row.done ? <Check size={20}/> : i + 1}</span><div><div><h3>{row.title}</h3><span className={`badge ${row.done ? 'teal' : 'gray'}`}>{row.status}</span></div><p>{row.text}</p></div></article>)}</div><div className="roadmap-footer"><ShieldCheck size={20}/><p>This build saves synthetic records in your browser. Secure accounts and records, clinical reporting and production readiness remain to be implemented and verified.</p></div></section>
 }
-
-function ClaimPanel({ dashboard }) {
-  const used = dashboard.initial_hmrs_this_month ?? 0
-  const limit = dashboard.monthly_initial_hmr_limit ?? 30
-  const pct = Math.min(100, Math.round((used / limit) * 100))
-  const amount = Number(dashboard.claims?.expected_receivables ?? 0).toLocaleString('en-AU', { style:'currency', currency:'AUD' })
-  return <div className="panel"><div className="panel-head"><div><span className="eyebrow">PPA CLAIM CENTRE</span><h3>Claims & Monthly Usage</h3></div></div><div className="claim-amount"><span>Expected receivables</span><strong>{amount}</strong></div><div className="progress-label"><span>Initial HMRs this month</span><strong>{used} / {limit}</strong></div><div className="progress"><div style={{width:`${pct}%`}}/></div><div className="claim-mini"><div><strong>{dashboard.claims?.submitted ?? 0}</strong><span>Submitted</span></div><div><strong>{dashboard.claims?.ready_to_claim ?? 0}</strong><span>Ready</span></div><div><strong>{dashboard.claims?.action_required ?? 0}</strong><span>Action</span></div></div></div>
-}
-
-function RecentCases({ cases, onRefresh }) {
-  return <div className="panel table-panel"><div className="panel-head"><div><span className="eyebrow">RECENT ACTIVITY</span><h3>Recent HMR Episodes</h3></div><button className="icon-btn" onClick={onRefresh}><RefreshCw size={16}/></button></div>{cases.length === 0 ? <div className="empty-state"><FileText/><h4>No test HMR episodes yet</h4><p>Once we build the referral screen, new synthetic cases will appear here automatically.</p></div> : <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Date of birth</th><th>Status</th><th>Updated</th></tr></thead><tbody>{cases.map(c => <tr key={c.episode_id}><td>{c.first_name} {c.last_name}</td><td>{c.date_of_birth || '—'}</td><td><span className="status-pill">{String(c.status).replaceAll('_',' ')}</span></td><td>{new Date(c.updated_at).toLocaleString('en-AU')}</td></tr>)}</tbody></table></div>}</div>
-}
-
-export default App
