@@ -1,6 +1,8 @@
-# Pharmassist shared development database
+# Pharmassist development database and file storage
 
-Build 0.4 connects the referral workspace to Supabase PostgreSQL and Supabase Auth. It is a shared **synthetic development environment**. Referral names must begin with `TEST`; do not enter identifiable patient records.
+Build 0.5 adds owner-only personal HMR folders and documents to the Supabase environment introduced in Build 0.4. PostgreSQL stores metadata and a private Storage bucket holds actual file bytes. Shared coordination remains a separate, role-controlled area.
+
+Use **synthetic data only**: `TEST` patient labels/referral names and synthetic file contents. Storage and authentication do not establish clinical or regulatory readiness.
 
 ## Environment
 
@@ -12,64 +14,76 @@ Build 0.4 connects the referral workspace to Supabase PostgreSQL and Supabase Au
 | Region | Sydney / `ap-southeast-2` |
 | Database | PostgreSQL 17 |
 | API | `https://zhfnbqkvvjihckhvhcuv.supabase.co` |
+| Document bucket | `pharmassist-hmr-documents`, private |
 | Development quote when created | $0 per month on the organization's Free plan |
 
-The former project `ynwawconzkaehdjrymwf` is separate and was not resumed or modified. Pocket Garden and Medverse databases are also separate. Production hosting, backups and clinical deployment remain explicit later decisions.
+The former project `ynwawconzkaehdjrymwf` was not resumed or modified. Pocket Garden and Medverse databases are separate. Production hosting, capacity and backup arrangements require their own decision.
 
-## Data model
+## Personal files: owner boundary
 
 | Table | Purpose |
 | --- | --- |
-| `pa_workspaces` | Tenant boundary and synthetic environment setting |
-| `pa_profiles` | Account display identity linked to Supabase Auth |
-| `pa_memberships` | Workspace role, clinic relationship and approval/suspension |
+| `pa_personal_accounts` | Owner identity and operator-managed active/suspended status |
+| `pa_personal_hmrs` | Owner's TEST-labelled folders with readable `HMR-` references |
+| `pa_personal_documents` | Category, filename, reservation, immutable path and finalized Storage metadata |
+| `pharmassist_private.pa_personal_command_receipts` | Owner-bound idempotency for folder creation and reservations |
+| `pharmassist_private.pa_personal_audit_events` | Server-generated metadata events without copied patient labels or file contents |
+
+Owner IDs come from authenticated identity, never caller-supplied ownership. Composite owner/folder/document foreign keys prevent cross-account relationships. Only the owner reads their personal rows; shared administrators have no special access.
+
+Personal requests check the actual `auth.users` row for confirmed email, non-anonymous identity, no soft deletion and no active ban. The JWT `session_id` must match a live `auth.sessions` row for that user, with no elapsed `not_after` time. Folder/document and Storage access also require an active personal account. Reopening cannot undo suspension.
+
+The public RPCs are `pharmassist_open_personal_account`, `pharmassist_personal_workspace`, `pharmassist_create_personal_hmr`, `pharmassist_reserve_personal_document`, `pharmassist_finalize_personal_document` and `pharmassist_abandon_personal_upload`. [PERSONAL_DOCUMENTS.md](PERSONAL_DOCUMENTS.md) defines their arguments, responses and recovery behavior.
+
+The account type `personal_pharmacist` labels the workspace; returned `professionalApproval` remains `not_verified`. Opening it creates no shared membership, clinic relationship or pharmacist approval.
+
+## Storage boundary
+
+The private bucket accepts PDF, JPEG, PNG and DOCX files from 1 byte through 20 MiB. Generated paths contain owner, folder and document UUIDs, not filenames or patient labels. Uploads need an exact unexpired reservation and cannot overwrite an existing path.
+
+Finalization checks the actual current object's owner, bucket/path, MIME type and size, then pins its ID/version before marking it `ready`. Metadata verification does not inspect content or scan for malware. Mismatches become `rejected`; interrupted uploads can be recovered or abandoned and cleaned up.
+
+Storage RLS permits standard authenticated upload, authenticated download/info for the exact finalized current object, and owner cleanup of rejected/abandoned uploads. Listing, signed links, signed uploads, update, move and copy are not granted. Ready files cannot be deleted through this build. Application functions never insert, update or delete `storage.objects`; file operations use the Storage API.
+
+## Shared coordination: workspace and clinic boundaries
+
+| Table | Purpose |
+| --- | --- |
+| `pa_workspaces` | Tenant boundary and synthetic setting |
+| `pa_profiles` | Display identity linked to Auth |
+| `pa_memberships` | Trusted role, clinic and approval/suspension |
 | `pa_clinics` | Referring clinics within a workspace |
-| `pa_pharmacist_profiles` | Approval, availability, capacity and postcode preferences |
-| `pa_referrals` | HMR/RMMR intake, status, current assignee and edit version |
+| `pa_pharmacist_profiles` | Approval, availability, operational capacity and postcode preferences |
+| `pa_referrals` | HMR/RMMR intake, status, current assignee and version |
 | `pa_assignments` | Allocation, acceptance and decline history |
-| `pa_notes` | Attributed notes for a permitted referral |
-| `pa_audit_events` | Server-generated activity for successful changes |
-| `pa_command_receipts` | Prevents repeated submissions from duplicating a change |
-| `pharmassist_private.pa_access_invitations` | Explicit, expiring invitations to verified email addresses |
+| `pa_notes` | Attributed referral notes |
+| `pa_audit_events` | Successful workflow-change activity |
+| `pa_command_receipts` | Actor-bound workflow idempotency |
+| `pharmassist_private.pa_access_invitations` | Explicit, expiring verified-email invitations |
 
-Foreign keys include the workspace identity wherever a cross-tenant relationship could otherwise be introduced. Each auth user has one workspace membership in this build; supporting multiple workspaces requires an explicit workspace selector and corresponding RPC changes.
+Administrators work within their workspace, clinics see their clinic's referrals and approved pharmacists see only current assignments. Pending or suspended memberships have no shared referral access. Tenant foreign keys protect relationships. The one-membership-per-auth-user rule remains; multiple organizations need an explicit selected-workspace contract.
 
-## Authorization and transaction model
+A workflow command resolves the actor and current membership, locks the referral, checks expected version and transition, and updates state/history/audit atomically. Exact retries return the prior result; conflicting request-ID reuse fails. Shared RPCs remain `pharmassist_workspace()`, `pharmassist_command(...)` and `pharmassist_accept_invitation()`.
 
-The browser sends an action, case ID, expected version, payload and request ID. It cannot supply a trusted actor or role. The database resolves the signed-in account and checks its current membership and approval before acting.
+## Permissions, sign-in and Site access
 
-- Administrators work within their own workspace.
-- Clinic members access their own clinic's referrals.
-- Approved pharmacists access their current assignments.
-- Pending, suspended and unassigned accounts cannot access referral records.
-- Anonymous callers cannot invoke workflow RPCs or read application tables.
+All application tables use RLS. Clients receive scoped reads and no direct metadata, authority or audit writes. Public RPCs are invokers; privileged helpers use empty search paths and explicit identity/access checks in `pharmassist_private`. **Never expose that schema through PostgREST.** Private receipts and audit tables have no application grants.
 
-Every public table has row-level security. Application clients receive only the required read permissions; they cannot directly alter statuses, assignment history, memberships or audit records. Public RPC wrappers run with invoker permissions. The necessary privileged transaction helpers live in `pharmassist_private`, use a fixed empty search path, and explicitly check authentication and authorization. Do not expose that schema through PostgREST.
+Sign-up supplies display identity only. Existing confirmed accounts can open a personal workspace after sign-in; new accounts must confirm email. Shared access still needs explicit provisioning. The owner's administrator invitation was provisioned separately using the trusted Site owner email. Redemption is single-use, checks actual verified identity and cannot undo suspension or overwrite a conflicting membership.
 
-A command locks its referral, checks the expected version, validates the transition, changes the record and assignment history, and writes its audit entry in one transaction. A repeated request ID with the same actor and input returns the original result; a conflicting reuse is rejected. Database-generated UUIDs and a readable `PA-` reference replace browser-generated identifiers.
+The Site remains **owner-private**. Its ChatGPT access gate and Supabase authentication are separate: another pharmacist needs a separately configured Site audience as well as application sign-in. This build does not change the audience.
 
-## Sign-in and initial ownership
+The Auth Site URL and allowed redirect were configured as `https://pharmassist-workflow.tayyabarslanmustafa.chatgpt.site/`. Earlier redirect checks are recorded in [VERIFICATION_DATABASE.md](VERIFICATION_DATABASE.md); they do not substitute for Build 0.5 flow verification.
 
-The connected app uses email and password sign-in. Sign-up supplies a display name only; client metadata never decides authority. Newly registered accounts without an approved membership see an awaiting-access screen.
+## Operations and verification
 
-The workspace owner's administrator invitation is provisioned separately from migrations using the email from the trusted Site ownership record. It is not included in source code and sends no email by itself. Redemption requires the actual Supabase account to have that confirmed email, a non-anonymous identity, an unexpired invitation and no conflicting membership. It is single-use; replaying it cannot undo a later suspension.
+The deployment exposes only the public Supabase URL, publishable key and application mode. No service-role key, database password or management token belongs in `VITE_` variables. Connected records stay in memory and are refreshed from the server; Supabase persists its normal authentication session. Requested downloads save bytes through the browser. `?demo=1` stays isolated and never uploads samples.
 
-Create and confirm an account with the workspace owner's email to redeem that invitation. A different address remains pending until explicitly approved. Database operators can provision clinics and memberships through controlled administration; an in-app staff administration screen is a later feature.
+Snapshots target a development dataset. Pagination, capacity planning, operational alerts, retention/erasure, staff administration, controlled sharing, consent provenance, malware scanning and restoration remain in [PRODUCTION_BACKLOG.md](PRODUCTION_BACKLOG.md).
 
-Supabase Auth's Site URL and sole allowed redirect URL are configured as `https://pharmassist-workflow.tayyabarslanmustafa.chatgpt.site/`, with the user's explicit approval. Both saved values were verified after reloading the dashboard; no wildcard redirect is configured. A public invalid-token probe returned HTTP 303 to the deployed Pharmassist origin. This verifies the redirect destination, not a successful account confirmation or sign-in. The Site's private ChatGPT access gate and the application's Supabase sign-in are separate layers.
+- [personal_documents.sql](../supabase/tests/personal_documents.sql): rollback-only authorization, session, isolation, idempotency and Storage policy tests.
+- [live-personal-documents.mjs](../tests/live-personal-documents.mjs): operator-run real-byte tests with disposable synthetic accounts in the named project.
+- [VERIFICATION_PERSONAL_DOCUMENTS.md](VERIFICATION_PERSONAL_DOCUMENTS.md): Build 0.5 outcomes, recorded as verification completes. Script availability is not a passing result.
+- [authorization.sql](../supabase/tests/authorization.sql) and [VERIFICATION_DATABASE.md](VERIFICATION_DATABASE.md): retained Build 0.4 tests and historical results.
 
-## Browser configuration
-
-`.env.production` contains only the public project URL, publishable API key and database mode. These settings are intentionally public in a browser build. Never put a service-role key, secret key, database password or management token in a `VITE_` setting.
-
-The connected app holds referral data in memory and reloads the authoritative workspace after changes and on refresh. Supabase persists its normal authentication session. The explicit `?demo=1` route remains a separate browser-local demonstration and never uploads its sample records into the shared database.
-
-## Scope and next work
-
-Consent and original-referral fields remain **synthetic checklist flags**, not real consent evidence or uploaded documents. This build does not provide clinical reports, secure document storage, report delivery, program eligibility decisions, claims or payments. Before real records, implement document provenance and retention, the agreed pre-acceptance patient-detail restrictions, operational backup/restore verification, staff administration, privacy review and production approval.
-
-The workspace snapshot is designed for the development dataset. Add pagination and bounded history queries before a high-volume rollout. Capacity and postcode fields are operational preferences, not statutory program limits.
-
-## Verification
-
-`npm test` verifies the retained demonstration and the connected API adapter. `supabase/tests/authorization.sql` exercises actual database roles, tenant isolation, workflow transitions, idempotency and invitation rules inside a transaction that ends with `ROLLBACK`. It must be run by a database operator; it does not create persistent test accounts or send email. See `docs/VERIFICATION_DATABASE.md` for the executed results and remaining limits.
+`npm test` runs local tests; `npm run build` checks the browser build. Live Storage tests require explicit operator fixture provisioning and cleanup. Remove actual bytes through the Storage API before exact disposable metadata/account cleanup.

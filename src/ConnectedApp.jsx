@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Clock3, Database, FilePlus2, FileText, HeartPulse, LayoutDashboard, LoaderCircle, LogOut, Menu, MessageSquareText, Plus, RefreshCw, Search, ShieldCheck, Stethoscope, Users, X } from 'lucide-react'
 import { supabase } from './supabase'
 import { createWorkspaceApi, requiresWorkspaceClear, WorkspaceError } from './api'
+import PersonalDocuments from './PersonalDocuments'
 
 const api = createWorkspaceApi(supabase)
 const STATUS = {
@@ -18,7 +19,7 @@ const initials = name => (name || 'PA').replace(/^TEST\s+/i, '').split(' ').filt
 const displayUser = (snapshot, id) => snapshot.users.find(u => u.id === id)?.name || snapshot.pharmacists.find(p => p.id === id)?.name || (snapshot.actor.id === id ? snapshot.actor.name : null) || 'Not allocated'
 const safeMessage = error => error?.message || 'The request could not be completed. Please try again.'
 
-function useWorkspace() {
+function useWorkspace(sharedEnabled) {
   const [session, setSession] = useState(null), [authReady, setAuthReady] = useState(false)
   const [workspace, setWorkspace] = useState(null), [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(''), [authError, setAuthError] = useState('')
@@ -26,7 +27,8 @@ function useWorkspace() {
   const [lastLoaded, setLastLoaded] = useState(null)
   const mounted = useRef(false), sessionRef = useRef(null), workspaceRef = useRef(null), authLifetime = useRef(0), invitation = useRef(null)
   const identity = useRef({ userId: null, generation: 0 }), loadSequence = useRef(0)
-  const mutationLock = useRef(null), lastAttempt = useRef(null)
+  const mutationLock = useRef(null), lastAttempt = useRef(null), sharedEnabledRef = useRef(sharedEnabled)
+  sharedEnabledRef.current = sharedEnabled
 
   useEffect(() => {
     mounted.current = true
@@ -84,12 +86,12 @@ function useWorkspace() {
   }, [])
 
   useEffect(() => {
-    if (!session?.user?.id) return
+    if (!session?.user?.id || !sharedEnabled) return
     refresh({ checkInvitation: true }).catch(() => {})
-  }, [session?.user?.id, refresh])
+  }, [session?.user?.id, sharedEnabled, refresh])
 
   useEffect(() => {
-    const onFocus = () => { if (sessionRef.current && document.visibilityState === 'visible') refresh().catch(() => {}) }
+    const onFocus = () => { if (sharedEnabledRef.current && sessionRef.current && document.visibilityState === 'visible') refresh().catch(() => {}) }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)
     return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
@@ -138,11 +140,13 @@ function useWorkspace() {
     try {
       const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
       if (signOutError) throw signOutError
+      return { error: null }
     } catch (err) {
       if (mounted.current && identity.current.generation === current.generation) {
         if (workspaceRef.current) setNotice({ kind: 'error', text: safeMessage(err) })
         else setError(safeMessage(err))
       }
+      return { error: err }
     }
   }
   return { session, authReady, workspace, refreshing, error, authError, notice, setNotice, mutationBusy, lastLoaded, refresh, runCommand, signOut }
@@ -168,13 +172,13 @@ function AuthScreen({ initialError }) {
         : await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: name.trim() }, emailRedirectTo: window.location.origin + window.location.pathname } })
       if (result.error) throw result.error
       if (mode === 'signup' && !result.data.session) {
-        setMessage('Check your email to confirm your account, then sign in. New accounts wait for workspace access approval unless an administrator has already invited your verified email.')
+        setMessage('Check your email to confirm your account, then sign in to open your personal HMR document workspace. Shared team access is managed separately.')
         setPassword(''); setMode('signin')
       }
     } catch (err) { setError(safeMessage(err)) }
     finally { busyRef.current = false; setBusy(false) }
   }
-  return <main className="connected-auth"><section className="auth-story"><Brand/><div><p className="eyebrow">PHARMASSIST DEVELOPMENT</p><h1>Better connected.<br/>From the first referral.</h1><p>A shared workspace for clinics, administrators and pharmacists coordinating HMR and RMMR services.</p><div className="auth-benefits"><span><Database size={19}/>Shared referral records</span><span><ShieldCheck size={19}/>Account-based workspace access</span><span><Activity size={19}/>Recorded workflow changes</span></div></div><p className="auth-caption">Development environment · fictional records only</p></section><section className="auth-form-side"><form className="connected-auth-card" onSubmit={submit}><span className="auth-form-icon"><HeartPulse size={25}/></span><p className="eyebrow">CONNECTED WORKSPACE</p><h2>{mode === 'signin' ? 'Welcome to Pharmassist' : 'Create your account'}</h2><p>{mode === 'signin' ? 'Sign in to access your approved workspace.' : 'Your account starts without access to referral records.'}</p>{error && <div className="error-banner" role="alert">{error}</div>}{message && <div className="info-box" role="status"><CheckCircle2 size={20}/><p>{message}</p></div>}{mode === 'signup' && <label className="field"><span>Your name</span><input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy}/></label>}<label className="field"><span>Email address</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} autoComplete="email" disabled={busy}/></label><label className="field"><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} disabled={busy}/>{mode === 'signup' && <small>Use at least 8 characters.</small>}</label><button className="button primary auth-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle size={18} className="spin"/>Please wait…</> : mode === 'signin' ? 'Sign in' : 'Create account'}</button><button type="button" className="auth-switch" disabled={busy} onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'Create a new account' : 'Already have an account? Sign in'}</button><div className="auth-boundary"><Database size={17}/><p>This workspace uses a shared development database. Enter fictional TEST records only.</p></div><a className="demo-link" href="?demo=1">Explore the separate local demonstration<BookOpen size={15}/></a></form></section></main>
+  return <main className="connected-auth"><section className="auth-story"><Brand/><div><p className="eyebrow">PHARMASSIST DEVELOPMENT</p><h1>Every HMR.<br/>All your documents together.</h1><p>Your personal pharmacist workspace for HMR documents, consent forms, referrals and reports.</p><div className="auth-benefits"><span><Database size={19}/>Saved HMR folders</span><span><ShieldCheck size={19}/>Private to your account</span><span><FileText size={19}/>Four document categories</span></div></div><p className="auth-caption">Development environment · fictional records only</p></section><section className="auth-form-side"><form className="connected-auth-card" onSubmit={submit}><span className="auth-form-icon"><HeartPulse size={25}/></span><p className="eyebrow">CONNECTED WORKSPACE</p><h2>{mode === 'signin' ? 'Welcome to Pharmassist' : 'Create your pharmacist account'}</h2><p>{mode === 'signin' ? 'Sign in to your personal HMR document workspace.' : 'Confirm your email to create HMR folders and save your documents.'}</p>{error && <div className="error-banner" role="alert">{error}</div>}{message && <div className="info-box" role="status"><CheckCircle2 size={20}/><p>{message}</p></div>}{mode === 'signup' && <label className="field"><span>Your name</span><input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy}/></label>}<label className="field"><span>Email address</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} autoComplete="email" disabled={busy}/></label><label className="field"><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} disabled={busy}/>{mode === 'signup' && <small>Use at least 8 characters.</small>}</label><button className="button primary auth-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle size={18} className="spin"/>Please wait…</> : mode === 'signin' ? 'Sign in' : 'Create account'}</button><button type="button" className="auth-switch" disabled={busy} onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'Create a new account' : 'Already have an account? Sign in'}</button><div className="auth-boundary"><Database size={17}/><p>Development build: use fictional TEST folders and sample documents only.</p></div><a className="demo-link" href="?demo=1">Explore the separate local demonstration<BookOpen size={15}/></a></form></section></main>
 }
 
 function Dialog({ title, subtitle, onClose, children, drawer = false, busy = false }) {
@@ -199,16 +203,18 @@ function Dialog({ title, subtitle, onClose, children, drawer = false, busy = fal
 }
 
 export default function ConnectedApp() {
-  const connection = useWorkspace()
+  const [section, setSection] = useState('documents')
+  const connection = useWorkspace(section === 'shared')
   const [page, setPage] = useState('overview'), [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('all'), [programFilter, setProgramFilter] = useState('all')
   const [mobileOpen, setMobileOpen] = useState(false), [selectedId, setSelectedId] = useState(null), [creating, setCreating] = useState(false)
   const { session, authReady, workspace, refreshing, error, notice, mutationBusy, lastLoaded } = connection
-  useEffect(() => { setPage('overview'); setSearch(''); setStatusFilter('all'); setProgramFilter('all'); setSelectedId(null); setCreating(false); setMobileOpen(false) }, [session?.user?.id])
+  useEffect(() => { setSection('documents'); setPage('overview'); setSearch(''); setStatusFilter('all'); setProgramFilter('all'); setSelectedId(null); setCreating(false); setMobileOpen(false) }, [session?.user?.id])
   useEffect(() => { if (workspace?.actor.role !== 'admin' && page === 'network') setPage('overview') }, [workspace?.actor.role, page])
   const filtered = useMemo(() => (workspace?.cases || []).filter(item => (statusFilter === 'all' || statusFilter === item.status) && (programFilter === 'all' || programFilter === item.program) && `${item.patientName} ${item.reference} ${item.postcode} ${item.clinicName || ''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search, statusFilter, programFilter])
   if (!authReady) return <Loading/>
   if (!session) return <AuthScreen initialError={connection.authError}/>
-  if (!workspace) return <main className="connected-gateway"><Brand/>{error ? <section className="connected-retry"><h1>Your workspace could not load</h1><p role="alert">{error}</p><div className="action-row"><button className="button primary" disabled={refreshing} onClick={() => connection.refresh({ checkInvitation: true }).catch(() => {})}><RefreshCw size={17} className={refreshing ? 'spin' : ''}/>Try again</button><button className="button secondary" onClick={connection.signOut}>Sign out</button></div></section> : <Loading/>}</main>
+  if (section === 'documents') return <PersonalDocuments key={session.user.id} session={session} onSignOut={connection.signOut} onOpenShared={() => setSection('shared')}/>
+  if (!workspace) return <main className="connected-gateway"><Brand/><div className="connected-documents-return"><button className="button secondary" onClick={() => setSection('documents')}>My HMR folders</button></div>{error ? <section className="connected-retry"><h1>Your workspace could not load</h1><p role="alert">{error}</p><div className="action-row"><button className="button primary" disabled={refreshing} onClick={() => connection.refresh({ checkInvitation: true }).catch(() => {})}><RefreshCw size={17} className={refreshing ? 'spin' : ''}/>Try again</button><button className="button secondary" onClick={connection.signOut}>Sign out</button></div></section> : <Loading/>}</main>
   const actor = workspace.actor, pending = actor.role === 'pending', admin = actor.role === 'admin'
   const canCreate = admin || actor.role === 'clinic'
   const selected = workspace.cases.find(item => item.id === selectedId)
@@ -218,7 +224,7 @@ export default function ConnectedApp() {
   const titles = { overview: pending ? 'Your account is connected.' : 'Care, coordinated.', referrals: 'Referral workspace', network: 'Pharmacist network', activity: 'A record of every step' }
   return <div className="app-shell connected-app">
     {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)}/>}
-    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div><p className="nav-heading">WORKSPACE</p><nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.4</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={connection.signOut} disabled={mutationBusy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div></aside>
+    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div><button className="nav-item" onClick={() => setSection('documents')} disabled={mutationBusy}><FileText size={20}/><span>My HMR folders</span></button><p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p><nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.5</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={connection.signOut} disabled={mutationBusy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div></aside>
     <div className="main-shell"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">Workspace <ChevronRight size={14}/><strong>{nav.find(item => item.id === page)?.label || 'Overview'}</strong></span></div><div className="topbar-right"><span className={`connected-label ${error ? 'connection-error' : ''}`}><Database size={15}/>{refreshing ? 'Refreshing…' : error ? 'Refresh needed' : 'Database connected'}</span><div className="connected-user"><Avatar name={actor.name}/><div><strong>{actor.name || actor.email}</strong><span>{roleLabel(actor)}</span></div></div></div></header>
       <main className="content"><div className="preview-note"><ShieldCheck size={17}/><p><strong>Connected development workspace.</strong> Shared records are saved to the database. Use fictional TEST information only.</p></div>
         {error && <div className="error-banner connected-banner" role="alert">{error}</div>}
@@ -230,7 +236,7 @@ export default function ConnectedApp() {
           {page === 'network' && admin && <Network snapshot={workspace}/>}
           {page === 'activity' && <section className="panel activity-panel"><div className="section-title"><div><p className="eyebrow">SERVER-RECORDED HISTORY</p><h2>Activity log <span className="count-pill">{workspace.audit.length}</span></h2></div></div><ActivityList events={workspace.audit} snapshot={workspace} onOpen={setSelectedId}/></section>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.4 · Development database · Fictional records</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.5 · Development database · Fictional records</span></footer>
       </main>
     </div>
     {creating && canCreate && <CreateReferral snapshot={workspace} busy={mutationBusy} onClose={() => setCreating(false)} onCreate={async payload => { const result = await connection.runCommand('CREATE_REFERRAL', payload); setCreating(false); setSelectedId(result.caseId); setPage('referrals'); setSearch(''); setStatusFilter('all'); setProgramFilter('all') }}/ >}
