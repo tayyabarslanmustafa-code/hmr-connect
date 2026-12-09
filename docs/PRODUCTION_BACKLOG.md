@@ -1,10 +1,12 @@
 # Pharmassist — Production backlog
 
-Build 0.3 establishes a reviewable synthetic workflow. The following finite sequence describes the work needed to turn that workflow into a shared application. Completion must be demonstrated by implementation and verification, rather than inferred from a screen or a successful deployment.
+Build 0.4 adds a shared Sydney Supabase development database, real sign-in, role-scoped access, atomic workflow commands and server-side activity history. The following sequence still governs clinical production readiness. Completion must be demonstrated by implementation and verification, rather than inferred from a screen or a successful deployment.
+
+The database implementation and executed checks are documented in `DATABASE.md` and `VERIFICATION_DATABASE.md`. Staff/clinic administration screens, real consent/document evidence, operational restoration and the production rollout remain open.
 
 ## 1. Confirm architecture and data ownership
 
-Resolve the existing preference for AWS Australia, PostgreSQL and encrypted object storage against the React project's current Supabase adapter. Supabase may be retained or replaced; its presence does not settle hosting, region, authentication, storage or operational ownership decisions. Document the chosen environment and migration plan before connecting identifiable records.
+The development choice is a dedicated Supabase PostgreSQL project in Sydney, separate from the old Singapore project. Resolve the existing preference for AWS Australia and encrypted object storage for clinical production. Document the production environment and migration plan before connecting identifiable records.
 
 **Completion evidence:** approved architecture decision, data-flow map, environment separation and documented ownership of accounts, databases and backups.
 

@@ -1,6 +1,8 @@
-# Pharmassist — Workflow Studio
+# Pharmassist — Connected Care Workspace
 
-Build 0.3 turns the earlier HMR Connect screens into a working **synthetic referral coordination preview**. It is designed for reviewing product behaviour before real accounts, patient records or integrations are connected.
+Build 0.4 adds a dedicated **shared Supabase database in Sydney**, real email/password authentication, database-enforced account permissions and transactional referral changes to the Pharmassist HMR/RMMR workspace.
+
+This remains a synthetic development environment. Use invented records whose patient name begins with `TEST`.
 
 ## Run
 
@@ -8,52 +10,54 @@ Requires Node.js 20 or newer.
 
 ```sh
 npm ci
+# Copy .env.example to .env.local and set your project's public client settings.
 npm run dev
 ```
-
-Open the local Vite address. No backend credentials are needed for the default demo.
 
 ```sh
 npm test
 npm run build
 ```
 
-The build output is `dist/`. React/Vite and the existing Supabase adapter are retained from `tayyabarslanmustafa-code/hmr-connect` at commit `886818074c4e31882c478c59dd8a99d8f0f0e80f`. This change adds a deterministic workflow domain, test coverage and a new portal UI.
+The production configuration points to the Pharmassist Development project `zhfnbqkvvjihckhvhcuv`, region `ap-southeast-2`. Only its public URL and publishable key are included. Database permissions protect records; no service-role or database secret belongs in a browser environment variable.
 
-## Try one complete workflow
+## Connected workspace
 
-1. Use **Preview as** to select Dr Sophie Mason, the fictional clinic account.
-2. Choose **New referral**, use a patient name beginning with `TEST`, enter four postcode digits, a referral issue date and a reason. Select HMR or RMMR; RMMR also requires a fictional facility.
-3. Switch to **Administrator** and open that referral. Request missing information or review the test evidence checklist, then mark it ready.
-4. Allocate an approved pharmacist.
-5. Switch to that pharmacist. Accept the referral and start the review, or decline with a reason and reallocate as admin.
-6. Check **Activity log**, then refresh. The same browser retains the synthetic records unless storage is blocked or cleared.
+1. Open the app and create an email/password account. Confirm the email before signing in.
+2. The workspace owner's explicit invitation activates the administrator role after a verified login. Other accounts remain pending until provisioned and approved.
+3. An approved clinic member creates a test referral. Administrators review its evidence checklist and manually allocate an approved pharmacist.
+4. The assigned pharmacist can accept and start a review, or decline with a reason so it returns to the allocation queue.
+5. Notes, assignment history and audit entries are stored in PostgreSQL and reloaded from the server. Refresh or sign in on another device to retrieve the permitted shared records.
 
-Pending pharmacists cannot access cases in the demonstration. Clinics see their own cases, and approved pharmacists see their current allocations. Every successful change creates an activity event; stale case versions and invalid transitions are rejected by the domain model.
+The connected app has no role-preview selector. It obtains identity and authority from the database, and never persists referral records in browser local storage. Failed and uncertain requests are displayed as such; successful server changes remain distinct from a subsequent refresh failure.
 
-## Scope and storage
+## Database source
 
-- The preview uses browser `localStorage`, not a shared clinical database. Storage is scoped to this origin/browser. There is no cross-device sync, backup or durable multi-user transaction guarantee.
-- **Preview as is a simulation, not authentication.** Client-side role checks illustrate the intended workflow and cannot protect sensitive information. Use invented test information only.
-- Original-referral and consent fields are synthetic evidence flags; this build does not upload a document or establish valid consent.
-- No reports, secure messages, clinical recommendations, claims, payments or notifications are sent.
-- Workload capacity and postcode coverage are demonstration preferences, not program eligibility or payment rules.
-- The reset action asks before replacing local demo records. It does not affect any backend.
+- `supabase/migrations/`: versioned schema, policies, transaction functions and the empty development workspace.
+- `supabase/tests/authorization.sql`: rollback-only tests exercising actual database roles, tenant isolation, transitions, invitation redemption and rejected operations.
+- `docs/DATABASE.md`: environment, data model, authorization, account setup and operational limits.
+- `docs/VERIFICATION_DATABASE.md`: executed database and connected-app checks.
 
-## Retained Supabase adapter
+Public RPCs are `pharmassist_workspace()`, `pharmassist_command(...)` and `pharmassist_accept_invitation()`. Public wrappers are invokers; privileged internal helpers are isolated in the non-exposed `pharmassist_private` schema. Every public application table has RLS, and direct client writes to workflow and authority records are denied.
 
-The original dashboard remains in `src/LegacyApp.jsx` and `src/legacy.css`. It is available only with `VITE_APP_MODE=legacy-supabase` plus the public settings shown in `.env.example`. This adapter and its referenced RPCs have not been verified against a current backend. The default demo build does not import its backend client or make Supabase requests.
+## Separate local demonstration
 
-Never put a service-role key or other secret in a Vite browser environment variable. Configure only public client settings if deliberately using the legacy adapter.
+Append `?demo=1` to open the original Build 0.3 demonstration. Its six fictional sample referrals, **Preview as** selector, and reset function operate only in that browser. Those records are never migrated or uploaded to the shared database.
+
+The previous HMR Connect dashboard is retained in `src/LegacyApp.jsx` and `src/legacy.css`. Its optional `legacy-supabase` mode and old RPCs are not part of the connected workflow and have not been verified against the former database.
 
 ## Project structure
 
-- `src/App.jsx`: dashboard, referral intake, case drawer, role preview, search, network and activity.
-- `src/workflow.js`: validation, visibility, transitions, optimistic case versions, notes and history.
-- `src/persistence.js`: validates stored snapshots before they can reach the interface.
-- `tests/workflow.test.mjs`: domain tests for the complete lifecycle and rejected operations.
-- `docs/BUILD_0_3.md`: recovered decisions and scope.
-- `docs/PRODUCTION_BACKLOG.md`: ordered production work, including the unresolved hosting/backend decision.
-- `docs/VERIFICATION.md`: actual verification evidence for this build.
+- `src/ConnectedApp.jsx`, `src/connected.css`: authenticated shared workspace.
+- `src/api.js`: validated RPC adapter and transport/uncertain-outcome handling.
+- `src/supabase.js`: Supabase public client.
+- `src/App.jsx`, `src/workflow.js`, `src/persistence.js`: isolated browser demonstration.
+- `tests/`: local domain, persistence and API adapter tests.
+- `docs/BUILD_0_3.md`, `docs/VERIFICATION.md`: historical demonstration baseline.
+- `docs/PRODUCTION_BACKLOG.md`: remaining clinical and operational milestones.
 
-The preferred production infrastructure recorded in the earlier specification was AWS Australia with PostgreSQL. The existing repository uses a Supabase adapter. Confirm the production choice before implementing a shared clinical backend; the private development preview does not settle that choice.
+## Current limits
+
+The consent/original-referral fields are synthetic checklist flags, not real consent evidence or uploaded documents. Reports, secure document storage, clinical recommendations, report delivery, claims, payments and staff-management screens are later milestones. Memberships and clinics are currently provisioned by the database operator.
+
+The new shared database is a development foundation. The earlier AWS Australia production preference, clinical data handling, backup restoration and production approval require a separate rollout decision before identifiable records are used.
