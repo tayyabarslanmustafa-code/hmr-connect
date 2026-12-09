@@ -56,7 +56,7 @@ The workspace owner's administrator invitation is provisioned separately from mi
 
 Create and confirm an account with the workspace owner's email to redeem that invitation. A different address remains pending until explicitly approved. Database operators can provision clinics and memberships through controlled administration; an in-app staff administration screen is a later feature.
 
-Configure Supabase Auth's Site URL and redirect allowlist to the deployed Pharmassist URL before relying on email confirmation links. The Site's private ChatGPT access gate and the application's Supabase sign-in are separate layers.
+Supabase Auth's Site URL and sole allowed redirect URL are configured as `https://pharmassist-workflow.tayyabarslanmustafa.chatgpt.site/`, with the user's explicit approval. Both saved values were verified after reloading the dashboard; no wildcard redirect is configured. A public invalid-token probe returned HTTP 303 to the deployed Pharmassist origin. This verifies the redirect destination, not a successful account confirmation or sign-in. The Site's private ChatGPT access gate and the application's Supabase sign-in are separate layers.
 
 ## Browser configuration
 

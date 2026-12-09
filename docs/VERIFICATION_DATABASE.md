@@ -47,10 +47,14 @@ Security, performance and health checks all completed. No warning or critical is
 - Connected mode imports no demo seed/persistence modules. The explicit `?demo=1` route remains isolated.
 - Database commands use authenticated identity, expected case version and idempotency request ID. Authorization/identity rejection clears cached records; ordinary transport failure remains visible; confirmed save and failed reload are distinguished.
 
-## Remaining verification/configuration
+## Authentication URL configuration
+
+With the user's explicit approval, Supabase Auth's Site URL and sole allowed redirect URL were set to `https://pharmassist-workflow.tayyabarslanmustafa.chatgpt.site/`, without a wildcard. Both saved settings were verified after reloading the dashboard. The earlier dashboard sign-in and URL-configuration blockers are resolved.
+
+A public invalid-token confirmation probe returned **HTTP 303**, with the redirect origin `https://pharmassist-workflow.tayyabarslanmustafa.chatgpt.site`. This confirms that the service returns to the deployed site instead of `http://localhost:3000`; because the token was deliberately invalid, it does not verify account confirmation, email delivery or authenticated application access.
+
+## Remaining verification and setup
 
 The owner has not created or signed into a Supabase application account during this work. Real-user login, the email confirmation round trip and a rendered authenticated workflow have therefore **not** been verified. The SQL workflow was verified through the actual database-role test suite.
-
-An invalid-token redirect probe showed Supabase's confirmation flow still defaults to `http://localhost:3000`. Its Site URL and allowed redirect URL need the deployed Pharmassist URL. The connected plugin does not expose Auth URL configuration, and the dashboard browser is at a sign-in wall. Completing that setting requires the user's Supabase dashboard sign-in; it does not require sharing a password in chat.
 
 The database is empty of clinical records. Clinics and approved staff still need controlled provisioning. Document uploads, real consent evidence, clinical report production, secure delivery, backup restoration and clinical production readiness have not been validated by these development checks.
