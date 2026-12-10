@@ -5,3 +5,6 @@ dist/
 .env.*.local
 .DS_Store
 .wrangler/
+supabase/.temp/
+supabase/.branches/
+public/pdfjs-assets/

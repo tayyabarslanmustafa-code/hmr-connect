@@ -1,15 +1,18 @@
-# Cloudflare Pages Deployment Checklist
+# Pharmassist development preview deployment
 
-1. Create or select a Cloudflare Pages project.
-2. Connect the GitHub repository containing this project.
-3. Framework preset: Vite.
-4. Build command: `npm run build`.
-5. Output directory: `dist`.
-6. Add:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_PUBLISHABLE_KEY`
-7. Deploy.
-8. Copy the generated `*.pages.dev` URL.
-9. Add that URL to Supabase Auth redirect URLs.
-10. Test sign-up, sign-in, organisation onboarding, dashboard load and sign-out with synthetic data.
-11. Do not enter real patient data yet.
+## Default synthetic demo
+
+- Framework: Vite / React.
+- Install: `npm ci`.
+- Build: `npm run build`.
+- Output: `dist`.
+- Mode: `VITE_APP_MODE=demo` (or leave unset).
+- Backend environment values: none.
+
+The default build uses fictional browser-local data. Access to a hosted preview should remain private. Platform access control protects access to the page; the in-page role selector only simulates workflow roles.
+
+## Optional legacy adapter
+
+To inspect the older Supabase dashboard, deliberately set `VITE_APP_MODE=legacy-supabase` and configure `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY`. Verify the backend schema, RPCs, account approvals, permissions and storage before using it. Update any provider-specific Content Security Policy host to the actual intended backend; do not weaken it to allow every origin.
+
+The build has not migrated or validated a production Supabase project. No backend values or secrets are required for reviewing Build 0.3.
