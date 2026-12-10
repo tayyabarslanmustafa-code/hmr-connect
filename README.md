@@ -19,6 +19,8 @@ npm run dev
 ```sh
 npm test
 npm run build
+# For a connected (database) release, check that the built entry loads workspace styles:
+node scripts/verify-workspace-build.mjs
 ```
 
 The deployment configuration points to Pharmassist Development, project `zhfnbqkvvjihckhvhcuv`, region `ap-southeast-2`. Browser settings contain only its public URL and publishable key. Never put a service-role key or database secret in a browser environment variable.

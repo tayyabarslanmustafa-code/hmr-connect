@@ -198,7 +198,7 @@ export function SharedNavigation({ actor, page, mobileOpen, busy = false, backgr
       <button className="nav-item" onClick={() => { onClose(); onOpenDocuments() }} disabled={busy}><FileText size={20}/><span>My HMR folders</span></button>
       <p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p>
       <nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => choose(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.9</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={onSignOut} disabled={busy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div>
+      <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.9.1</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={onSignOut} disabled={busy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div>
     </aside>
   </>
 }
@@ -261,7 +261,7 @@ export default function ConnectedApp() {
           {page === 'network' && admin && <Network snapshot={workspace}/>}
           {page === 'activity' && <section className="panel activity-panel"><div className="section-title"><div><p className="eyebrow">SERVER-RECORDED HISTORY</p><h2>Activity log <span className="count-pill">{workspace.audit.length}</span></h2></div></div><ActivityList events={workspace.audit} snapshot={workspace} onOpen={setSelectedId}/></section>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.9.0 · Development database · Fictional records</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.9.1 · Development database · Fictional records</span></footer>
       </main>
     </div>
     {creating && canCreate && <CreateReferral snapshot={workspace} busy={mutationBusy} onClose={() => setCreating(false)} onCreate={async payload => { const result = await connection.runCommand('CREATE_REFERRAL', payload); setCreating(false); setSelectedId(result.caseId); setPage('referrals'); setSearch(''); setStatusFilter('all'); setProgramFilter('all') }}/ >}

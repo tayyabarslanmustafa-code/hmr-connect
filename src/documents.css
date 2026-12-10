@@ -60,7 +60,7 @@
 .personal-documents .clear-search { display: grid; place-items: center; flex-shrink: 0; margin-right: -7px; border: 0; border-radius: 6px; background: transparent; color: #567681; }
 .personal-documents .clear-search:hover { background: #eef5f5; }
 .doc-folder-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.doc-folder-card { display: flex; flex-direction: column; min-width: 0; padding: 24px 23px 19px; border: 1px solid #dce7eb; border-radius: 13px; background: #fff; text-align: left; }
+.doc-folder-card { display: flex; flex-direction: column; appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; padding: 24px 23px 19px; border: 1px solid #dce7eb; border-radius: 13px; background: #fff; text-align: left; }
 .doc-folder-card:hover { border-color: #79aaa2; background: #fcfefd; box-shadow: 0 5px 18px #154f5b09; }
 .doc-folder-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .doc-folder-top > span:last-child { color: #647d88; font-size: 14px; }
@@ -201,7 +201,9 @@
 }
 @media (max-width: 540px) {
   .personal-documents .preview-note { font-size: 16px; padding: 13px 14px; }
-  .personal-documents .doc-page-heading { margin-bottom: 20px; }
+  .personal-documents .doc-page-heading { display: flex; margin-bottom: 14px; }
+  .doc-quick-help { margin-bottom: 14px; }
+  .doc-folder-toolbar { margin-bottom: 16px; }
   .personal-documents .doc-page-heading > div:first-child { min-width: 0; flex-basis: 100%; }
   .personal-documents .heading-actions { width: 100%; justify-content: flex-start; gap: 10px; }
   .personal-documents .heading-actions > .button { min-height: 44px; }
@@ -211,7 +213,8 @@
   .personal-documents .page-heading h1 { font-size: 29px; }
   .doc-folder-grid { grid-template-columns: minmax(0, 1fr); }
   .doc-folder-card { padding: 22px 20px 18px; }
-  .doc-folder-card footer { font-size: 14px; }
+  .doc-folder-card footer { flex-direction: column; align-items: stretch; gap: 14px; font-size: 14px; }
+  .doc-folder-card .doc-open-folder { justify-content: center; min-height: 44px; border: 1px solid #b8dcd7; border-radius: 8px; background: #edf8f6; color: #126963; }
   .doc-folder-meta { gap: 8px 18px; margin-bottom: 18px; }
   .doc-empty { padding: 28px 20px 23px; }
   .doc-empty h2 { font-size: 25px; }

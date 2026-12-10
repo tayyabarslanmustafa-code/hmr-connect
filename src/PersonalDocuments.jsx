@@ -556,7 +556,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
             })}</section>}
           </>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.9.0 · HMR file workspace</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.9.1 · HMR file workspace</span></footer>
       </main>
     </div>
     {viewer && viewer.userId === userId && viewedDocument && <ViewerBoundary key={`${userId}:${viewer.documentId}:${viewer.id}`} onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}><Suspense fallback={<ViewerLoadState onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}/>}><DocumentViewer document={viewedDocument} identityKey={userId} loadBlob={loadViewerBlob} onClose={closeViewer} onDownload={doc => download(doc, { propagate: true })} onReviewChange={changeDocumentReview} reviewBusy={Boolean(actionBusy)} reviewed={isDocumentReviewed(viewedDocument)} returnFocusElement={viewerTriggerRef.current}/></Suspense></ViewerBoundary>}

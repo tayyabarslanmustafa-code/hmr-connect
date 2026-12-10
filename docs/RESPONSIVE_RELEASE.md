@@ -1,5 +1,18 @@
 # Build 0.9 — Desktop, tablet and phone
 
+## 0.9.1 correction — production workspace styles
+
+The 0.9.0 component checks below did not exercise the production entry point. A phone screenshot showed the folder rendered as a native button with overlapping labels. The 0.9.0 build emitted the required stylesheet, but the minified conditional import chose the demo's preload dependencies instead of loading the connected component styles. This affected accounts, personal folders and scanning. It was a release-loading issue, not specific to one phone model.
+
+Each application mode now loads its own ordered group of imports. The connected route requests the base, shared and component styles before rendering. The mobile folder card separates its document status from a full-width **Open folder** action; the whole card remains a single accessible button.
+
+Verification for 0.9.1:
+
+- The production build completed (1,847 modules). Run `node scripts/verify-workspace-build.mjs` after a connected production build. It checks the stylesheet links and requested Vite preload indices, not just the files present on disk. It rejected the archived 0.9.0 release for missing account, folder and scanner selectors and passed the corrected build.
+- Chromium loaded the built sign-in page with all three expected stylesheets; the demo loaded independently. A separate minified build using the same entry and a synthetic data transport displayed one sample folder. Its four generated stylesheets were byte-identical to the corresponding production files. The sample transport and the preview are outside the release.
+- The sample card showed no horizontal page overflow at 320, 390, 430, 768, 1024 or 1440px. At 390px, the corrected card separated status and action by 14px with a 44px action area. Opening the folder displayed its checklist; the scanner filled the 390×844 viewport. The final heading-to-actions gap was 15px.
+- The 120 existing tests passed. No database, file, permission or account changes were required. These checks are not a physical iPhone test.
+
 ## Release scope
 
 Build 0.9.0 makes the connected pharmacist workspace adapt to desktop, tablet and phone screens. It covers account access, personal HMR folders, uploads, the file checklist, saved files, the scanner, the document viewer and shared referral navigation/listing.
