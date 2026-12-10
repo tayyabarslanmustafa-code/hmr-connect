@@ -104,6 +104,29 @@
 .doc-files-panel .section-title p, .doc-unfinished-panel .section-title p { margin-top: 7px; color: #617985; font-size: 16px; line-height: 1.5; }
 .doc-files-tools { display: grid; gap: 14px; padding: 0 25px 20px; }
 .doc-files-tools .search-input { width: 100%; max-width: 540px; }
+.doc-files-panel .section-title .doc-month-explanation { max-width: 760px; margin-top: 5px; font-size: 14px; line-height: 1.6; }
+.doc-month-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px 18px; align-items: end; min-width: 0; }
+.doc-file-search-label, .doc-month-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.doc-file-search-label > label, .doc-month-field > span:first-child { color: #425f68; font-size: 14px; font-weight: 600; }
+.doc-month-toolbar .search-input { max-width: none; }
+.doc-month-toolbar .search-input > svg { flex-shrink: 0; }
+.doc-month-field select { min-width: 0; max-width: 100%; font-size: 16px; }
+.doc-filter-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 15px; min-width: 0; }
+.doc-filter-summary p { color: #617985; font-size: 14px; line-height: 1.6; }
+.doc-filter-summary .button { min-height: 44px; padding: 9px 12px; }
+.doc-month-group { min-width: 0; }
+.doc-month-group + .doc-month-group { border-top: 1px solid #dce7e5; }
+.doc-month-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 17px 25px; border-top: 1px solid #e2ece8; border-bottom: 1px solid #e2ece8; background: #f4f9f7; }
+.doc-month-heading h3 { display: flex; align-items: center; gap: 9px; min-width: 0; color: #365d57; font-size: 17px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+.doc-month-heading h3 > svg { flex-shrink: 0; color: #648b80; }
+.doc-month-heading > span { color: #5c7c73; font-size: 14px; line-height: 1.5; }
+.doc-month-group .doc-file-row:first-child { border-top: 0; }
+.doc-file-folder { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 12px; min-width: 0; margin-top: 13px; padding-top: 11px; border-top: 1px solid #e5ecee; }
+.doc-file-folder-label { display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1 1 160px; color: #4b6b78; font-size: 14px; line-height: 1.5; }
+.doc-file-folder-label > svg { flex-shrink: 0; margin-top: 3px; }
+.doc-file-folder-label > span { min-width: 0; overflow-wrap: anywhere; }
+.doc-file-folder-label small { display: block; margin-top: 3px; color: #617985; font-size: 14px; }
+.doc-file-folder > .button { min-height: 44px; max-width: 100%; padding: 9px 12px; }
 .doc-category-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .doc-category-filters > button { min-width: 0; white-space: normal; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 12px; border: 1px solid #dce6e9; border-radius: 8px; background: #fff; color: #4a6874; font-size: 14px; line-height: 1.4; }
 .doc-category-filters > button:hover { border-color: #93bbb4; background: #f6fbf9; }
@@ -195,6 +218,7 @@
   .doc-file-row { gap: 13px; }
   .doc-files-panel .section-title, .doc-unfinished-panel .section-title { padding: 20px; }
   .doc-files-tools { padding: 0 20px 18px; }
+  .doc-month-heading { padding-left: 20px; padding-right: 20px; }
   .doc-file-list { padding-left: 20px; padding-right: 20px; }
   .doc-transfer { padding: 18px; gap: 12px; }
   .doc-unfinished-row { padding: 20px; }
@@ -208,6 +232,7 @@
   .personal-documents .heading-actions { width: 100%; justify-content: flex-start; gap: 10px; }
   .personal-documents .heading-actions > .button { min-height: 44px; }
   .personal-documents .heading-actions > .button.primary { margin-left: auto; }
+  .personal-documents .heading-actions > .doc-months-link { order: 2; flex: 1 1 100%; }
   .personal-documents .heading-actions .doc-refresh { width: 44px; padding: 10px; }
   .doc-refresh > span { display: none; }
   .personal-documents .page-heading h1 { font-size: 29px; }
@@ -233,6 +258,9 @@
   .doc-files-panel .section-title, .doc-unfinished-panel .section-title { padding: 19px 17px 17px; }
   .doc-files-panel .section-title h2, .doc-unfinished-panel .section-title h2 { font-size: 21px; }
   .doc-files-tools { padding-left: 17px; padding-right: 17px; }
+  .doc-month-heading { padding: 15px 17px; }
+  .doc-month-heading h3 { font-size: 16px; }
+  .doc-file-folder > .button { width: 100%; }
   .doc-file-list { padding-left: 17px; padding-right: 17px; }
   .doc-file-row { padding: 19px 0; }
   .doc-transfer { gap: 11px; padding: 16px 14px; }
@@ -323,6 +351,9 @@
 }
 @container personal-files (min-width: 520px) {
   .doc-file-actions { grid-column: 2; max-width: 400px; }
+}
+@container personal-files (min-width: 640px) {
+  .doc-month-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 260px); }
 }
 @container personal-files (min-width: 760px) {
   .doc-file-row { grid-template-columns: 46px minmax(0, 1fr) minmax(230px, 280px); align-items: center; }

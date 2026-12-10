@@ -1,9 +1,10 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudUpload, Download, Eye, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { CalendarDays, Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudUpload, Download, Eye, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
 import { supabase } from './supabase'
 import { attachmentFilename, completeDocumentUpload, createDocumentsApi, describeDocumentFile, documentAccessRevoked, DocumentsError } from './documents-api'
 import DocumentScanner from './DocumentScanner'
 import { canPreviewDocument, documentReviewVersion, folderWorkflow, isDocumentReviewed } from './folder-workflow'
+import { DOCUMENT_TIME_ZONE, documentSavedDate, documentMonthKey, groupDocumentsByMonth } from './document-months'
 import './documents.css'
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'))
@@ -16,7 +17,7 @@ const CATEGORIES = [
   { id: 'report', label: 'Reports', singular: 'report', icon: FileCheck2, tone: 'amber', hint: 'Your saved report documents' },
 ]
 const labelFor = kind => CATEGORIES.find(category => category.id === kind)?.label || 'Documents'
-const dateLabel = value => value ? new Date(value).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Melbourne' }) : 'Not recorded'
+const dateLabel = value => value ? new Date(value).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: DOCUMENT_TIME_ZONE }) : 'Not recorded'
 const messageOf = error => error?.message || 'The request could not be completed. Please try again.'
 const sizeLabel = value => value >= 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MiB` : value >= 1024 ? `${Math.ceil(value / 1024)} KiB` : `${value} B`
 const fileType = name => name.split('.').at(-1)?.toUpperCase() || 'FILE'
@@ -53,6 +54,44 @@ function GettingStarted() {
     <li><span>2</span><div><strong>Choose a document type</strong><p>HMR document, consent, referral or report.</p></div></li>
     <li><span>3</span><div><strong>Save and download</strong><p>Choose a file. Download it once saved.</p></div></li>
   </ol>
+}
+
+function SavedDocumentsPanel({ documents, monthFilter, onMonthChange, categoryFilter, onCategoryChange, fileSearch, onSearchChange, onClearFilters, showFolders = false, foldersById, onOpenFolder, onAllFolders, renderViewAction, onDownload, onReviewChange, actionBusy, emptyHint }) {
+  const id = useId()
+  // Build choices from the whole saved scope so search/type filters never hide months.
+  const months = groupDocumentsByMonth(documents)
+  const query = fileSearch.trim().toLowerCase()
+  const filtered = documents.filter(doc => (monthFilter === 'all' || documentMonthKey(doc) === monthFilter)
+    && (categoryFilter === 'all' || doc.kind === categoryFilter)
+    && `${doc.fileName} ${labelFor(doc.kind)}`.toLowerCase().includes(query))
+  const groups = groupDocumentsByMonth(filtered)
+  const filtersActive = Boolean(query) || categoryFilter !== 'all' || monthFilter !== 'all'
+  return <section className="panel doc-files-panel" aria-labelledby={`${id}-title`}>
+    <div className="section-title"><div><h2 id={`${id}-title`}>Saved documents <span className="count-pill">{documents.length}</span></h2><p id={`${id}-month-help`}>Grouped by upload month (Melbourne time).</p><p className="doc-month-explanation">Uses when the file was saved. Dates written inside referrals or scans do not change the grouping.</p></div></div>
+    {documents.length > 0 && <div className="doc-files-tools">
+      <div className="doc-month-toolbar">
+        <div className="doc-file-search-label"><label htmlFor={`${id}-search`}>Find a file</label><div className="search-input"><Search size={19}/><input id={`${id}-search`} value={fileSearch} onChange={event => onSearchChange(event.target.value)} placeholder={showFolders ? 'Search across saved files' : 'Search files in this folder'} aria-label={showFolders ? 'Search saved files across your HMR folders' : 'Search saved files in this folder'}/>{fileSearch && <button className="clear-search" aria-label="Clear file search" onClick={() => onSearchChange('')}><X size={18}/></button>}</div></div>
+        <label className="doc-month-field" htmlFor={`${id}-month`}><span>Month / year</span><span className="doc-select-wrap"><select id={`${id}-month`} value={monthFilter} onChange={event => onMonthChange(event.target.value)} aria-describedby={`${id}-month-help`}><option value="all">All months ({documents.length})</option>{months.map(month => <option key={month.key} value={month.key}>{month.label} ({month.documents.length})</option>)}</select><ChevronDown size={18} aria-hidden="true"/></span></label>
+      </div>
+      <div className="doc-category-filters" role="group" aria-label="Filter saved files by document type"><button className={categoryFilter === 'all' ? 'selected' : ''} aria-pressed={categoryFilter === 'all'} onClick={() => onCategoryChange('all')}>All files <span>{documents.length}</span></button>{CATEGORIES.map(category => { const count = documents.filter(doc => doc.kind === category.id).length; return <button key={category.id} className={categoryFilter === category.id ? 'selected' : ''} aria-pressed={categoryFilter === category.id} onClick={() => onCategoryChange(category.id)}>{category.label}<span>{count}</span></button> })}</div>
+      <div className="doc-filter-summary"><p role="status" aria-live="polite">{filtered.length} of {documents.length} saved file{documents.length === 1 ? '' : 's'} shown</p>{filtersActive && <button className="button secondary" onClick={onClearFilters}>Clear file filters</button>}</div>
+    </div>}
+    {groups.length ? <div className="doc-month-groups">{groups.map(month => <section className="doc-month-group" key={month.key} aria-labelledby={`${id}-month-${month.key}`}>
+      <header className="doc-month-heading"><h3 id={`${id}-month-${month.key}`}><CalendarDays size={19}/>{month.label}</h3><span>{month.documents.length} file{month.documents.length === 1 ? '' : 's'}</span></header>
+      <div className="doc-file-list">{month.documents.map(doc => {
+        const folder = showFolders ? foldersById.get(doc.hmrId) : null
+        const context = folder ? ` in ${folder.patientLabel} (${folder.reference})` : ''
+        const savedAt = documentSavedDate(doc)
+        return <article className="doc-file-row" key={doc.id} aria-labelledby={`${id}-file-${doc.id}`}>
+          <span className="doc-file-format"><FileText size={22}/><small>{fileType(doc.fileName)}</small></span>
+          <div className="doc-file-main"><strong id={`${id}-file-${doc.id}`}>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)}</p><p>{savedAt ? `Uploaded ${dateLabel(savedAt)}` : 'Upload date not recorded'}</p><span className={`doc-review-state ${isDocumentReviewed(doc) ? 'reviewed' : ''}`}>{isDocumentReviewed(doc) ? <CheckCircle2 size={16}/> : <FileCheck2 size={16}/>} {isDocumentReviewed(doc) ? `Reviewed ${dateLabel(doc.reviewedAt)}` : 'Not reviewed'}</span>
+            {folder && <div className="doc-file-folder"><span className="doc-file-folder-label"><FolderClosed size={16}/><span>{folder.patientLabel}<small>{folder.reference}</small></span></span><button className="button secondary" onClick={() => onOpenFolder(folder.id)} aria-label={`Open HMR folder for ${folder.patientLabel} (${folder.reference})`}>Open HMR folder</button></div>}
+          </div>
+          <div className="doc-file-actions" role="group" aria-label={`Actions for ${doc.fileName}${context}`}>{renderViewAction(doc, false, context)}{canPreviewDocument(doc) && <button className="button secondary" disabled={Boolean(actionBusy)} onClick={() => onDownload(doc)} aria-label={`Download ${doc.fileName}${context}`}>{actionBusy === `download:${doc.id}` ? <LoaderCircle size={17} className="spin"/> : <Download size={17}/>}Download</button>}<button className="button doc-review-button" disabled={Boolean(actionBusy)} onClick={() => onReviewChange(doc, !isDocumentReviewed(doc)).catch(() => {})} aria-label={`${isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}: ${doc.fileName}${context}`}>{actionBusy === `review:${doc.id}` && <LoaderCircle size={17} className="spin"/>}{actionBusy === `review:${doc.id}` ? 'Saving review…' : isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}</button></div>
+        </article>
+      })}</div>
+    </section>)}</div> : <div className="empty-state"><FileText size={31}/><h3>{filtersActive ? 'No files match these filters' : 'No files saved yet'}</h3><p>{filtersActive ? 'Try another month, filename or document type, or clear the file filters.' : showFolders ? 'Open an HMR folder to add a document. Saved files will appear here by month.' : emptyHint}</p>{showFolders && !filtersActive && <button className="button secondary" onClick={onAllFolders}><FolderClosed size={17}/>My HMR folders</button>}</div>}
+  </section>
 }
 
 function FolderDialog({ busy, onClose, onCreate }) {
@@ -115,6 +154,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
   const userId = session.user.id
   const [workspace, setWorkspace] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('')
   const [notice, setNotice] = useState(null), [search, setSearch] = useState(''), [selectedId, setSelectedId] = useState(null), [categoryFilter, setCategoryFilter] = useState('all'), [fileSearch, setFileSearch] = useState(''), [uploadKind, setUploadKind] = useState('')
+  const [activeView, setActiveView] = useState('folders'), [monthFilter, setMonthFilter] = useState('all')
   const [creating, setCreating] = useState(false), [actionBusy, setActionBusy] = useState(''), [task, setTask] = useState(null), [mobileOpen, setMobileOpen] = useState(false), [signingOut, setSigningOut] = useState(false)
   const [cleanedIds, setCleanedIds] = useState(() => new Set()), [scanner, setScanner] = useState(null), [viewer, setViewer] = useState(null)
   const scannerRef = useRef(null), scannerTriggerRef = useRef(null), scannerReturnRef = useRef(null), transferRef = useRef(null), selectionRef = useRef({ hmrId: selectedId, kind: uploadKind })
@@ -156,7 +196,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
         setNotice({ kind: 'warning', text: 'This folder is no longer available. The scan was closed without uploading it.' })
       }
       const savedTask = taskRef.current?.reservation && next.documents.find(doc => doc.id === taskRef.current.reservation.documentId && doc.status === 'ready')
-      if (savedTask) { taskRef.current = null; fileRef.current = null; setTask(null) }
+      if (savedTask) { taskRef.current = null; fileRef.current = null; setTask(null); setFileSearch(''); setCategoryFilter('all'); setMonthFilter('all') }
       return next
     } catch (err) {
       if (current()) {
@@ -170,7 +210,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
 
   useEffect(() => {
     life.current.active = true; life.current.generation += 1
-    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false); setScanner(null); scannerRef.current = null; scannerReturnRef.current = null; scannerTriggerRef.current = null; setViewer(null); viewerRef.current = null; viewerTriggerRef.current = null; contextualUploads.current = new WeakMap()
+    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setActiveView('folders'); setMonthFilter('all'); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false); setScanner(null); scannerRef.current = null; scannerReturnRef.current = null; scannerTriggerRef.current = null; setViewer(null); viewerRef.current = null; viewerTriggerRef.current = null; contextualUploads.current = new WeakMap()
     opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null
     refresh().catch(() => {})
     return () => { viewerRef.current = null; scannerRef.current = null; life.current.active = false; life.current.generation += 1; readSequence.current += 1; opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null; urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
@@ -217,6 +257,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
   }
   async function reloadAfterSave(text, token) {
     if (!isCurrent(token)) return
+    clearFileFilters()
     setNotice({ kind: 'success', text })
     try { await refresh() }
     catch (err) { if (isCurrent(token)) setNotice({ kind: 'warning', text: `${text} The latest folder list could not be loaded. Select Refresh to check your saved records.` }) }
@@ -228,7 +269,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     try {
       const result = await api.createHmr(payload, requestId)
       if (!isCurrent(token)) return
-      setCreating(false); setSelectedId(result.hmrId); setSearch(''); setCategoryFilter('all'); setFileSearch(''); setUploadKind('')
+      setCreating(false); setActiveView('folders'); setSelectedId(result.hmrId); setSearch(''); clearFileFilters(); setUploadKind('')
       await reloadAfterSave('Folder created. Add the referral first, or choose another document type.', token)
     } catch (err) { if (isCurrent(token)) reportError(err); throw err }
     finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
@@ -455,51 +496,56 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
   }
 
   const folders = useMemo(() => (workspace?.hmrs || []).filter(hmr => `${hmr.patientLabel} ${hmr.title} ${hmr.reference}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search])
+  const foldersById = useMemo(() => new Map(workspace?.account.userId === userId ? workspace.hmrs.map(hmr => [hmr.id, hmr]) : []), [workspace, userId])
+  const allSavedDocuments = useMemo(() => workspace?.account.userId === userId ? workspace.documents.filter(doc => doc.status === 'ready' && foldersById.has(doc.hmrId)) : [], [workspace, userId, foldersById])
+  const monthlyView = activeView === 'months'
   const selected = workspace?.hmrs.find(hmr => hmr.id === selectedId)
   const selectedDocuments = workspace?.documents.filter(doc => doc.hmrId === selectedId) || []
   const checklist = folderWorkflow(workspace?.documents || [], selectedId)
-  const readyDocuments = checklist.readyDocuments
-  const saved = readyDocuments.filter(doc => (categoryFilter === 'all' || doc.kind === categoryFilter) && `${doc.fileName} ${labelFor(doc.kind)}`.toLowerCase().includes(fileSearch.trim().toLowerCase()))
+  const readyDocuments = workspace?.account.userId === userId ? checklist.readyDocuments : []
   const unfinished = selectedDocuments.filter(doc => doc.status !== 'ready' && !cleanedIds.has(doc.id) && doc.id !== task?.reservation?.documentId)
   const working = Boolean(actionBusy) || busyPhase(task?.phase)
   const uploadBlocked = working || Boolean(scanner) || Boolean(viewer) || Boolean(task && task.phase !== 'saved')
   const name = workspace?.account.displayName || session.user.user_metadata?.display_name || session.user.email || 'Your account'
-  const totalSaved = workspace?.documents.filter(doc => doc.status === 'ready').length || 0
+  const totalSaved = allSavedDocuments.length
   const taskDocument = task ? { id: task.reservation?.documentId, ...task.descriptor, hmrId: task.hmrId, kind: task.kind, ...task.reservation, status: 'reserved' } : null
   const uploadCategory = CATEGORIES.find(category => category.id === uploadKind)
   const viewedDocument = viewer ? workspace?.documents.find(doc => doc.id === viewer.documentId && doc.hmrId === viewer.hmrId && doc.status === 'ready') : null
-  const filtersActive = Boolean(fileSearch.trim()) || categoryFilter !== 'all'
-  function allFolders() { closeViewer(); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false) }
-  function openFolder(id) { closeViewer(); setSelectedId(id); setCategoryFilter('all'); setFileSearch(''); setUploadKind('') }
-  function clearFileFilters() { setFileSearch(''); setCategoryFilter('all') }
+  const viewedFolder = viewedDocument ? foldersById.get(viewedDocument.hmrId) : null
+  function allFolders() { closeViewer(); setActiveView('folders'); setSelectedId(null); clearFileFilters(); setUploadKind(''); setMobileOpen(false) }
+  function openMonthlyDocuments() { closeViewer(); setActiveView('months'); setSelectedId(null); clearFileFilters(); setUploadKind(''); setMobileOpen(false) }
+  function openFolder(id) { closeViewer(); setActiveView('folders'); setSelectedId(id); clearFileFilters(); setUploadKind(''); setMobileOpen(false) }
+  function clearFileFilters() { setFileSearch(''); setCategoryFilter('all'); setMonthFilter('all') }
   function contextUpload(kind, primary = false) {
     const context = Object.freeze({ ...stamp(), hmrId: selected.id, kind })
     const category = CATEGORIES.find(item => item.id === kind)
     return <label className={`button ${primary ? 'primary' : 'secondary'} doc-upload-button ${uploadBlocked ? 'disabled' : ''}`}><Upload size={17}/>Upload<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Upload ${category.singular} to ${selected.patientLabel}`} onClick={event => rememberUploadTarget(event, context)} onChange={event => chooseFile(event, kind, null, context)}/></label>
   }
-  function viewButton(document, primary = false) {
-    return <button className={`button ${primary ? 'primary' : 'secondary'}`} disabled={working || Boolean(scanner)} onClick={event => openDocument(document, event)} aria-label={`${canPreviewDocument(document) ? 'View' : 'Download'} ${document.fileName}`}>{canPreviewDocument(document) ? <Eye size={17}/> : <Download size={17}/>} {canPreviewDocument(document) ? 'View file' : 'Download file'}</button>
+  function viewButton(document, primary = false, context = '') {
+    return <button className={`button ${primary ? 'primary' : 'secondary'}`} disabled={working || Boolean(scanner)} onClick={event => openDocument(document, event)} aria-label={`${canPreviewDocument(document) ? 'View' : 'Download'} ${document.fileName}${context}`}>{canPreviewDocument(document) ? <Eye size={17}/> : <Download size={17}/>} {canPreviewDocument(document) ? 'View file' : 'Download file'}</button>
   }
+  const savedDocumentsPanel = <SavedDocumentsPanel key={monthlyView ? 'all-months' : selectedId} documents={monthlyView ? allSavedDocuments : readyDocuments} monthFilter={monthFilter} onMonthChange={setMonthFilter} categoryFilter={categoryFilter} onCategoryChange={setCategoryFilter} fileSearch={fileSearch} onSearchChange={setFileSearch} onClearFilters={clearFileFilters} showFolders={monthlyView} foldersById={foldersById} onOpenFolder={openFolder} onAllFolders={allFolders} renderViewAction={viewButton} onDownload={download} onReviewChange={changeDocumentReview} actionBusy={actionBusy} emptyHint={unfinished.length > 0 || task ? 'Check the unfinished upload below or its progress message above.' : 'Use the next action above, or choose a document type and add a file. It will appear here once confirmed.'}/>
   return <div className="app-shell connected-app personal-documents">
     {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} aria-hidden="true"/>}
     <aside ref={sidebarRef} id="personal-navigation" className={`sidebar ${mobileOpen ? 'open' : ''}`} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} aria-label="Workspace navigation">
       <div className="doc-sidebar-brand"><Brand/><button className="icon-button doc-navigation-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X size={22}/></button></div>
       <div className="workspace-name"><span className="workspace-icon"><FolderOpen size={19}/></span><span>My documents<small>Personal pharmacist account</small></span></div>
       <p className="nav-heading">MY WORKSPACE</p>
-      <nav aria-label="Main navigation"><button className="nav-item active" aria-current="page" onClick={allFolders}><FolderClosed size={20}/><span>My HMR folders</span>{workspace?.hmrs.length > 0 && <span className="nav-count">{workspace.hmrs.length}</span>}</button></nav>
+      <nav aria-label="Main navigation"><button className={`nav-item ${!monthlyView ? 'active' : ''}`} aria-current={!monthlyView ? 'page' : undefined} onClick={allFolders}><FolderClosed size={20}/><span>My HMR folders</span>{workspace?.hmrs.length > 0 && <span className="nav-count">{workspace.hmrs.length}</span>}</button><button className={`nav-item ${monthlyView ? 'active' : ''}`} aria-current={monthlyView ? 'page' : undefined} onClick={openMonthlyDocuments}><CalendarDays size={20}/><span>Documents by month</span><span className="nav-count" aria-label={`${totalSaved} saved files`}>{totalSaved}</span></button></nav>
       <p className="nav-heading doc-secondary-heading">TEAM WORKSPACE</p><button className="nav-item" onClick={onOpenShared} disabled={working}><UsersIcon/><span>Shared coordination</span></button>
       <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">PERSONAL FILES</span><h3>A place for every document.</h3><p>HMR documents, consent forms, referrals and reports.</p></div><button className="nav-item" onClick={signOut} disabled={signingOut}><LogOut size={18}/><span>{signingOut ? 'Signing out…' : 'Sign out'}</span></button><div className="sidebar-foot"><LockKeyhole size={15}/><span>Files private to your account</span></div></div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="personal-navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">My documents<ChevronRight size={14}/><strong>{selected ? selected.reference : 'HMR folders'}</strong></span></div><div className="topbar-right"><span className="connected-label"><LockKeyhole size={15}/>Personal workspace</span><div className="connected-user"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>Personal account</span></div></div></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="personal-navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">My documents<ChevronRight size={14}/><strong>{monthlyView ? 'By month' : selected ? selected.reference : 'HMR folders'}</strong></span></div><div className="topbar-right"><span className="connected-label"><LockKeyhole size={15}/>Personal workspace</span><div className="connected-user"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>Personal account</span></div></div></div></header>
       <main className="content">
         <div className="preview-note"><ShieldCheck size={18}/><p><strong>Sample workspace.</strong> Fictional TEST labels and sample files only. No real patient information.</p></div>
         {notice && <div className={`connected-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.kind === 'success' ? <CheckCircle2 size={19}/> : <FileText size={19}/>}<p>{notice.text}</p><button className="icon-button" onClick={() => setNotice(null)} aria-label="Dismiss message"><X size={18}/></button></div>}
         {error && <div className="error-banner connected-banner" role="alert">{error}</div>}
         <div className="page-heading doc-page-heading">
-          <div><p className="eyebrow">MY DOCUMENTS</p><h1>{selected ? selected.patientLabel : 'My HMR folders'}</h1><p>{selected ? `${selected.title} · ${selected.reference}` : 'Keep each HMR’s documents together in your own private folder.'}</p></div>
+          <div><p className="eyebrow">MY DOCUMENTS</p><h1>{monthlyView ? 'Documents by month' : selected ? selected.patientLabel : 'My HMR folders'}</h1><p>{monthlyView ? 'Find saved files across all of your HMR folders, with the newest month first.' : selected ? `${selected.title} · ${selected.reference}` : 'Keep each HMR’s documents together in your own private folder.'}</p></div>
           <div className="heading-actions">
-            {selected && <button className="button secondary" onClick={allFolders}><FolderClosed size={18}/>All folders</button>}
+            {(selected || monthlyView) && <button className="button secondary" onClick={allFolders}><FolderClosed size={18}/>All folders</button>}
+            {!selected && !monthlyView && workspace && <button className="button secondary doc-months-link" onClick={openMonthlyDocuments}><CalendarDays size={18}/>Documents by month</button>}
             <button className="button secondary doc-refresh" onClick={() => refresh().catch(() => {})} disabled={loading || signingOut} aria-label={loading ? 'Refreshing your folders' : 'Refresh your folders'}><RefreshCw size={18} className={loading ? 'spin' : ''}/><span>{loading ? 'Refreshing…' : 'Refresh'}</span></button>
             {!selected && Boolean(workspace?.hmrs.length) && <button className="button primary" onClick={() => setCreating(true)} disabled={working || signingOut}><Plus size={18}/>New folder</button>}
           </div>
@@ -512,7 +558,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
               {task.phase === 'attention' && <div className="doc-transfer-actions">{!['INVALID_UPLOAD','INVALID_STATE','UPLOAD_EXPIRED'].includes(task.code) && fileRef.current?.taskId === task.id && <button className="button secondary" disabled={working} onClick={() => runUpload(taskRef.current)}>Try saving again</button>}{task.reservation && <button className="button secondary" disabled={working} onClick={() => checkDocument(taskDocument,task)}>Check if saved</button>}<button className="doc-text-button" disabled={working} onClick={() => removeIncomplete(taskDocument?.id ? taskDocument : null, task)}>Discard unfinished upload</button></div>}
             </div>{task.phase === 'saved' && <button className="icon-button" aria-label="Dismiss saved upload" onClick={() => updateTask(null)}><X size={18}/></button>}
           </section>}
-          {!selected ? <>
+          {monthlyView ? savedDocumentsPanel : !selected ? <>
             {workspace.hmrs.length > 0 && <><details className="doc-quick-help"><summary>How it works<ChevronDown size={18}/></summary><GettingStarted/></details><div className="doc-folder-toolbar"><label className="search-input"><Search size={19}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search your folders" aria-label="Search folders by label, title or reference"/>{search && <button className="clear-search" aria-label="Clear folder search" onClick={() => setSearch('')}><X size={18}/></button>}</label><span>{workspace.hmrs.length} folder{workspace.hmrs.length === 1 ? '' : 's'} <span>·</span> {totalSaved} saved file{totalSaved === 1 ? '' : 's'}</span></div></>}
             {folders.length ? <section className="doc-folder-grid" aria-label="Your HMR folders">{folders.map(hmr => {
               const count = workspace.documents.filter(doc => doc.hmrId === hmr.id && doc.status === 'ready').length
@@ -541,25 +587,17 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
               </div>
               <p id="doc-upload-help" className="doc-file-guidance">PDF, Word (.docx), PNG or JPEG · Up to 20 MiB per file.{scanner ? ' Finish or close the current scan before adding another document.' : viewer ? ' Close the document viewer before adding another file.' : uploadBlocked && !busyPhase(task?.phase) ? ' Finish or discard the current upload before adding another.' : !uploadKind ? ' Choose a document type to enable file selection.' : ' Your file will stay in this folder.'}</p>
             </section>
-            <section className="panel doc-files-panel" aria-labelledby="doc-files-title">
-              <div className="section-title"><div><h2 id="doc-files-title">Saved documents <span className="count-pill">{readyDocuments.length}</span></h2><p>View PDFs and images here. Download Word files to open them on your device.</p></div></div>
-              {readyDocuments.length > 0 && <div className="doc-files-tools"><label className="search-input"><Search size={19}/><input value={fileSearch} onChange={event => setFileSearch(event.target.value)} placeholder="Search files in this folder" aria-label="Search saved files in this folder"/>{fileSearch && <button className="clear-search" aria-label="Clear file search" onClick={() => setFileSearch('')}><X size={18}/></button>}</label><div className="doc-category-filters" role="group" aria-label="Filter saved files by document type"><button className={categoryFilter === 'all' ? 'selected' : ''} aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All files <span>{readyDocuments.length}</span></button>{CATEGORIES.map(category => { const count = readyDocuments.filter(doc => doc.kind === category.id).length; return <button key={category.id} className={categoryFilter === category.id ? 'selected' : ''} aria-pressed={categoryFilter === category.id} onClick={() => setCategoryFilter(category.id)}>{category.label}<span>{count}</span></button> })}</div></div>}
-              {saved.length ? <div className="doc-file-list">{saved.map(doc => <article className="doc-file-row" key={doc.id}>
-                <span className="doc-file-format"><FileText size={22}/><small>{fileType(doc.fileName)}</small></span>
-                <div className="doc-file-main"><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)}</p><p>Uploaded {dateLabel(doc.finalizedAt || doc.createdAt)}</p><span className={`doc-review-state ${isDocumentReviewed(doc) ? 'reviewed' : ''}`}>{isDocumentReviewed(doc) ? <CheckCircle2 size={16}/> : <FileCheck2 size={16}/>} {isDocumentReviewed(doc) ? `Reviewed ${dateLabel(doc.reviewedAt)}` : 'Not reviewed'}</span></div>
-                <div className="doc-file-actions" role="group" aria-label={`Actions for ${doc.fileName}`}>{viewButton(doc)}{canPreviewDocument(doc) && <button className="button secondary" disabled={Boolean(actionBusy)} onClick={() => download(doc)} aria-label={`Download ${doc.fileName}`}>{actionBusy === `download:${doc.id}` ? <LoaderCircle size={17} className="spin"/> : <Download size={17}/>}Download</button>}<button className="button doc-review-button" disabled={Boolean(actionBusy)} onClick={() => changeDocumentReview(doc, !isDocumentReviewed(doc)).catch(() => {})} aria-label={`${isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}: ${doc.fileName}`}>{actionBusy === `review:${doc.id}` && <LoaderCircle size={17} className="spin"/>}{actionBusy === `review:${doc.id}` ? 'Saving review…' : isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}</button></div>
-              </article>)}</div> : <div className="empty-state"><FileText size={31}/><h3>{filtersActive ? 'No files match these filters' : 'No files saved yet'}</h3><p>{filtersActive ? 'Try another filename or show every document type.' : unfinished.length > 0 || task ? 'Check the unfinished upload below or its progress message above.' : 'Use the next action above, or choose a document type and add a file. It will appear here once confirmed.'}</p>{filtersActive && <button className="button secondary" onClick={clearFileFilters}>Clear file filters</button>}</div>}
-            </section>
+            {savedDocumentsPanel}
             {unfinished.length > 0 && <section className="panel doc-unfinished-panel"><div className="section-title"><div><h2>Uploads to finish <span className="count-pill">{unfinished.length}</span></h2><p>Check if the file saved first. If needed, choose the original file again.</p></div></div>{unfinished.map(doc => {
               const expired = doc.status === 'reserved' && new Date(doc.expiresAt).getTime() <= Date.now()
               return <article className="doc-unfinished-row" key={doc.id}><div><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} · {sizeLabel(doc.sizeBytes)}</p><p className="doc-unfinished-explanation">{doc.status === 'reserved' ? expired ? 'The upload window ended. Check if it saved, or discard this attempt and add the file again.' : 'This file is not confirmed as saved yet.' : doc.status === 'rejected' ? 'This file could not be accepted. Discard this attempt before adding it again.' : 'Discarded. Retry cleanup to confirm any uploaded file is removed.'}</p></div><div className="doc-unfinished-actions">{doc.status === 'reserved' && <><button className="button secondary" disabled={working || Boolean(task)} onClick={() => checkDocument(doc)}>{actionBusy === `check:${doc.id}` ? <LoaderCircle className="spin" size={17}/> : <RefreshCw size={17}/>}Check if saved</button>{!expired && <label className={`button secondary doc-upload-button ${uploadBlocked ? 'disabled' : ''}`}><Upload size={17}/>Choose original file<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Resume ${doc.fileName}`} onChange={event => chooseFile(event,doc.kind,doc)}/></label>}</>}<button className="doc-text-button" disabled={working || Boolean(task)} onClick={() => removeIncomplete(doc)}>{doc.status === 'abandoned' ? 'Retry cleanup' : 'Discard unfinished upload'}</button></div></article>
             })}</section>}
           </>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.9.1 · HMR file workspace</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.10.0 · HMR file workspace</span></footer>
       </main>
     </div>
-    {viewer && viewer.userId === userId && viewedDocument && <ViewerBoundary key={`${userId}:${viewer.documentId}:${viewer.id}`} onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}><Suspense fallback={<ViewerLoadState onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}/>}><DocumentViewer document={viewedDocument} identityKey={userId} loadBlob={loadViewerBlob} onClose={closeViewer} onDownload={doc => download(doc, { propagate: true })} onReviewChange={changeDocumentReview} reviewBusy={Boolean(actionBusy)} reviewed={isDocumentReviewed(viewedDocument)} returnFocusElement={viewerTriggerRef.current}/></Suspense></ViewerBoundary>}
+    {viewer && viewer.userId === userId && viewedDocument && <ViewerBoundary key={`${userId}:${viewer.documentId}:${viewer.id}`} onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}><Suspense fallback={<ViewerLoadState onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}/>}><DocumentViewer document={viewedDocument} identityKey={userId} folderContext={viewedFolder ? { patientLabel: viewedFolder.patientLabel, reference: viewedFolder.reference } : null} loadBlob={loadViewerBlob} onClose={closeViewer} onDownload={doc => download(doc, { propagate: true })} onReviewChange={changeDocumentReview} reviewBusy={Boolean(actionBusy)} reviewed={isDocumentReviewed(viewedDocument)} returnFocusElement={viewerTriggerRef.current}/></Suspense></ViewerBoundary>}
     {scanner && scanner.userId === userId && workspace && <DocumentScanner key={scanner.id} destination={scanner} returnFocusElement={scannerTriggerRef.current} onSave={(file, options) => saveScan(file, scanner, options)} onClose={closeScanner}/>}
     {creating && workspace && <FolderDialog busy={actionBusy === 'create'} onClose={() => setCreating(false)} onCreate={createHmr}/>}
   </div>

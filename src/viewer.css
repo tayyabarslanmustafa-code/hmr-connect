@@ -7,6 +7,7 @@
 .viewer-file-title > p { color: #729199; font-size: 11px; font-weight: 650; letter-spacing: 1.1px; }
 .viewer-file-title h2 { max-height: 2.8em; overflow: auto; margin: 6px 0; color: #1d4351; font-size: 21px; font-weight: 600; line-height: 1.4; letter-spacing: -.35px; overflow-wrap: anywhere; }
 .viewer-file-title > span { color: #738d97; font-size: 14px; }
+.viewer-folder-context { min-width: 0; margin: 5px 0 6px; color: #4c6b78; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .viewer-icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 8px; color: #65848f; background: transparent; }
 .viewer-icon-button:hover:not(:disabled) { background: #eaf3f4; color: #087f82; }
 .viewer-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 14px; border: 1px solid #d4e2e6; border-radius: 8px; background: #fff; color: #3b6270; font-size: 14px; font-weight: 550; line-height: 1.4; white-space: nowrap; }

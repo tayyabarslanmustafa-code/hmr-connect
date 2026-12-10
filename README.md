@@ -1,6 +1,6 @@
 # Pharmassist — Personal HMR Documents
 
-Build 0.9 improves the pharmacist workspace for desktop, tablet and phone. Folder panels adapt to their available space, file actions and account forms fit narrow screens, and the scanner and document viewer keep their main actions accessible in portrait and landscape. Shared referrals use cards on smaller screens and a table on desktop, with keyboard-accessible mobile navigation.
+Build 0.10 organizes saved documents by month and year. **Documents by month** brings together files across the signed-in pharmacist’s HMR folders, while each individual folder also has month headings and a month filter. The existing desktop, tablet and phone layouts, scanner, viewer and explicit review actions remain available.
 
 Pharmacists can view saved PDFs and images, explicitly mark each file reviewed, and scan or upload a missing referral, consent form or report directly from the checklist. The camera scanner creates PDFs from document photos. PostgreSQL stores metadata and review decisions; a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
 
@@ -39,6 +39,16 @@ Owners see only their own folders and documents. Opening a personal account crea
 The ChatGPT Site remains **owner-private**. A Supabase account alone does not pass the Site's access gate. Adding other pharmacists requires a separately configured Site audience; this build does not change that audience.
 
 See [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md) for file rules, RPCs and recovery behavior.
+
+## Documents by month
+
+Open **Documents by month** from the sidebar or the button on **My HMR folders**. Saved files appear under headings such as **December 2026** and **November 2026**, with the newest month first. Each row identifies its HMR folder and provides a way to open that folder. The same monthly organization is available inside each HMR folder.
+
+The month/year selector combines with the document-type selector and filename search. Month options represent the full current scope, so changing another filter does not silently remove month choices. Clear filters returns to all saved files. Moving between folders and the monthly view resets the file filters; a confirmed new upload also clears them so an old-month filter cannot hide the newly saved file.
+
+Grouping uses the saved/upload completion timestamp in **Australia/Melbourne**, falling back to a valid creation timestamp for older records. It does not use a date written on a referral, consent form or scanned page. Reviewing a file does not change its month. Files without a usable saved or creation date appear under **Date unavailable**; unfinished uploads do not appear among saved files.
+
+This is a presentation change using existing metadata. Original bytes, storage paths, HMR ownership and the database schema are unchanged. See [MONTHLY_DOCUMENTS_RELEASE.md](docs/MONTHLY_DOCUMENTS_RELEASE.md) for the contract and verification.
 
 ## Folder checklist and document viewer
 
@@ -84,6 +94,7 @@ The connected app has no role-preview selector. It reloads permitted records fro
 
 ## Implementation and verification
 
+- [MONTHLY_DOCUMENTS_RELEASE.md](docs/MONTHLY_DOCUMENTS_RELEASE.md): Build 0.10 automatic month/year grouping, filters and verification.
 - [RESPONSIVE_RELEASE.md](docs/RESPONSIVE_RELEASE.md): Build 0.9 desktop, tablet and phone layouts and verification.
 - [FOLDER_RELEASE.md](docs/FOLDER_RELEASE.md): Build 0.8 viewer, checklist, explicit review and verification.
 - [SCANNER_RELEASE.md](docs/SCANNER_RELEASE.md): Build 0.7 camera/PDF changes and verification.
@@ -107,6 +118,7 @@ Append `?demo=1` for the Build 0.3 browser-local demonstration, including its si
 
 - `src/AuthScreen.jsx`, `src/auth.css`, `src/auth-flow.js`: account screens, validation, email actions and recovery-session handling.
 - `src/PersonalDocuments.jsx`, `src/documents-api.js`: personal folder/document interface and RPC/Storage adapter.
+- `src/document-months.js`: timezone-stable month grouping and saved-date selection without mutating source records.
 - `src/folder-workflow.js`: ready-only checklist, manual review status and next-action selection.
 - `src/DocumentViewer.jsx`, `src/document-viewer.js`, `src/viewer.css`: authenticated Blob preview, bounded PDF/image rendering and accessible controls.
 - `scripts/copy-pdfjs-assets.mjs`: copies the pinned PDF.js support assets locally for development and production builds.
