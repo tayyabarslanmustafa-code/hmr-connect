@@ -1,6 +1,6 @@
 # Pharmassist — Personal HMR Documents
 
-Build 0.6 makes account setup and personal HMR documents easier to use. Pharmacists can create folders, upload HMR documents, consent forms, referrals and reports, then download the saved files. PostgreSQL stores the metadata and a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
+Build 0.7 adds a camera scanner to the personal HMR workspace. Pharmacists can photograph or import document pages, review their order and rotation, create a PDF, and save it with their HMR documents, consent forms, referrals or reports. PostgreSQL stores the metadata and a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
 
 This remains a **synthetic development environment**. Use invented `TEST` patient labels and synthetic file contents. Opening a personal account does not verify professional credentials or authorize use with identifiable patient records.
 
@@ -25,7 +25,7 @@ The deployment configuration points to Pharmassist Development, project `zhfnbqk
 
 1. Choose **Sign in** or **Create account**. New users receive a separate email-confirmation screen with options to correct their address or request another link.
 2. Create an HMR folder with a fictional `TEST` patient/case label. The optional title defaults to **Home Medicines Review**.
-3. In **Add a document**, choose **HMR documents**, **Consent forms**, **Referrals** or **Reports**, then choose a PDF, JPEG, PNG or DOCX file of up to **20 MiB**.
+3. In **Add a document**, choose **HMR documents**, **Consent forms**, **Referrals** or **Reports**. Choose a PDF, JPEG, PNG or DOCX file of up to **20 MiB**, or use **Scan document** to turn photos into a PDF.
 4. The app reserves a unique path, uploads the bytes and asks the database to verify the stored object's ownership, MIME type and size before marking it saved.
 5. Download saved files through the authenticated session. Interrupted uploads remain available for recovery or abandonment and cleanup.
 
@@ -34,6 +34,16 @@ Owners see only their own folders and documents. Opening a personal account crea
 The ChatGPT Site remains **owner-private**. A Supabase account alone does not pass the Site's access gate. Adding other pharmacists requires a separately configured Site audience; this build does not change that audience.
 
 See [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md) for file rules, RPCs and recovery behavior.
+
+## Camera scanner
+
+Choose a document type inside an HMR folder, then select **Scan document**. Use **Take photo** on a supported phone or import existing photos. Review each page, rotate it if needed, change the order or remove it, then name the PDF and save it into the displayed folder and category.
+
+Photo processing and PDF creation run in the browser. The scanner does not send photos to a separate conversion service, and it sends the generated PDF through the existing private document upload only after the save action. The upload is marked saved only after server confirmation. An interrupted save retains the generated file in the existing in-memory retry flow while that workspace remains open.
+
+The camera control requests the outward-facing camera; the browser decides whether to launch a camera or file picker. A separate photo import option is always available. The scanner creates image-based PDF pages; it does not perform OCR, automatic edge detection or perspective correction. Check the visible page contents before saving.
+
+See [SCANNER_RELEASE.md](docs/SCANNER_RELEASE.md) for file limits, implementation details, executed checks and device verification boundaries.
 
 ## Account help
 
@@ -51,6 +61,7 @@ The connected app has no role-preview selector. It reloads permitted records fro
 
 ## Implementation and verification
 
+- [SCANNER_RELEASE.md](docs/SCANNER_RELEASE.md): Build 0.7 camera/PDF changes and verification.
 - [USABILITY_RELEASE.md](docs/USABILITY_RELEASE.md): Build 0.6 changes, executed checks and email-flow verification limits.
 - [DATABASE.md](docs/DATABASE.md): environment, data models and access boundaries.
 - [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md): Build 0.5 flow and contract.
@@ -70,6 +81,7 @@ Append `?demo=1` for the Build 0.3 browser-local demonstration, including its si
 
 - `src/AuthScreen.jsx`, `src/auth.css`, `src/auth-flow.js`: account screens, validation, email actions and recovery-session handling.
 - `src/PersonalDocuments.jsx`, `src/documents-api.js`: personal folder/document interface and RPC/Storage adapter.
+- `src/DocumentScanner.jsx`, `src/document-scanner.js`, `src/scanner.css`: local photo capture, page review and PDF generation.
 - `src/ConnectedApp.jsx`, `src/connected.css`: authenticated shell and shared coordination.
 - `src/api.js`, `src/supabase.js`: shared workflow adapter and public Supabase client.
 - `src/App.jsx`, `src/workflow.js`, `src/persistence.js`: isolated local demonstration.

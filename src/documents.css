@@ -75,9 +75,11 @@
 .doc-add-icon { display: grid; place-items: center; width: 46px; height: 46px; flex-shrink: 0; border: 1px solid #d3e8df; border-radius: 12px; background: #eaf5ee; color: #3a8774; }
 .doc-add-heading h2 { margin: 0 0 5px; color: #2f5657; font-size: 22px; font-weight: 600; letter-spacing: -.3px; }
 .doc-add-heading p { color: #5f797f; font-size: 16px; line-height: 1.5; }
-.doc-add-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .7fr); gap: 18px; align-items: end; max-width: 780px; }
+.doc-add-controls { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(340px, 1.2fr); gap: 18px; align-items: end; max-width: 1000px; }
 .doc-add-controls .field > span, .doc-file-choice > span { color: #425f68; font-size: 14px; font-weight: 600; }
-.doc-file-choice { display: flex; flex-direction: column; gap: 7px; }
+.doc-file-choice { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.doc-file-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.doc-file-options > .button { flex: 1 1 160px; min-height: 48px; }
 .doc-select-wrap { display: block; position: relative; }
 .doc-select-wrap select { width: 100%; min-height: 48px; padding: 11px 42px 11px 13px; border: 1px solid #cbdedc; border-radius: 8px; appearance: none; -webkit-appearance: none; background: #fff; color: #355764; font-family: inherit; font-size: 16px; line-height: 1.5; }
 .doc-select-wrap > svg { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); color: #587a7e; pointer-events: none; }
