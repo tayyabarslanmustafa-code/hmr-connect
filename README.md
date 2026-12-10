@@ -1,6 +1,8 @@
 # Pharmassist — Personal HMR Documents
 
-Build 0.8 adds an in-app document viewer, a folder checklist and a clear next action to the personal HMR workspace. Pharmacists can view saved PDFs and images, explicitly mark each file reviewed, and scan or upload a missing referral, consent form or report directly from the checklist. The camera scanner still creates PDFs from document photos. PostgreSQL stores metadata and review decisions; a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
+Build 0.9 improves the pharmacist workspace for desktop, tablet and phone. Folder panels adapt to their available space, file actions and account forms fit narrow screens, and the scanner and document viewer keep their main actions accessible in portrait and landscape. Shared referrals use cards on smaller screens and a table on desktop, with keyboard-accessible mobile navigation.
+
+Pharmacists can view saved PDFs and images, explicitly mark each file reviewed, and scan or upload a missing referral, consent form or report directly from the checklist. The camera scanner creates PDFs from document photos. PostgreSQL stores metadata and review decisions; a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
 
 This remains a **synthetic development environment**. Use invented `TEST` patient labels and synthetic file contents. Opening a personal account does not verify professional credentials or authorize use with identifiable patient records.
 
@@ -44,6 +46,16 @@ The viewer uses a locally bundled PDF.js worker and local font/codec assets. Pri
 
 The checklist describes file organization and manual review. It does not determine consent validity, referral eligibility, professional approval, clinical completion, or whether a report has been signed or delivered. See [FOLDER_RELEASE.md](docs/FOLDER_RELEASE.md) for the release contract and executed verification.
 
+## Desktop and mobile layouts
+
+The connected workspaces retain a sidebar above 960px and use a dismissible navigation drawer on smaller screens. Folder uploads and file actions adapt to the actual panel width, including laptops where the sidebar remains visible. Long labels and filenames wrap within their panels. The account forms use 16px input text and controls at least 44px high.
+
+On phones, the scanner and document viewer use the available screen height. Their action footers remain outside the scrolling content. The PDF text option uses the full reading area on narrow screens, while wide screens can show text beside the page. Landscape layouts reduce header space and let the central content scroll. Display-cutout padding and dynamic viewport height are supported.
+
+Shared referral records use labelled cards at 960px and below, and a wrapping table above that width. The mobile menu supports Escape, keyboard focus containment and restoration, and closes when returning to desktop width.
+
+See [RESPONSIVE_RELEASE.md](docs/RESPONSIVE_RELEASE.md) for the executed viewport checks and physical-device verification limits.
+
 ## Camera scanner
 
 Choose a document type inside an HMR folder, then select **Scan document**. Use **Take photo** on a supported phone or import existing photos. Review each page, rotate it if needed, change the order or remove it, then name the PDF and save it into the displayed folder and category.
@@ -70,6 +82,7 @@ The connected app has no role-preview selector. It reloads permitted records fro
 
 ## Implementation and verification
 
+- [RESPONSIVE_RELEASE.md](docs/RESPONSIVE_RELEASE.md): Build 0.9 desktop, tablet and phone layouts and verification.
 - [FOLDER_RELEASE.md](docs/FOLDER_RELEASE.md): Build 0.8 viewer, checklist, explicit review and verification.
 - [SCANNER_RELEASE.md](docs/SCANNER_RELEASE.md): Build 0.7 camera/PDF changes and verification.
 - [USABILITY_RELEASE.md](docs/USABILITY_RELEASE.md): Build 0.6 changes, executed checks and email-flow verification limits.

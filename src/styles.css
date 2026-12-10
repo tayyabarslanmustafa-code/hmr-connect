@@ -15,7 +15,8 @@
   --radius: 14px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; font-size: 16px; line-height: 1.5; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-block: 20px; }
+body { margin: 0; min-width: 0; font-size: 16px; line-height: 1.5; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
@@ -29,7 +30,7 @@ h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { color: var(--navy); line-height: 1.25; }
 a { color: var(--teal); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.app-shell { min-height: 100vh; }
+.app-shell { min-height: 100vh; min-height: 100dvh; }
 
 /* Navigation */
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; width: 240px; display: flex; flex-direction: column; padding: 31px 18px 20px; overflow-y: auto; overscroll-behavior: contain; color: #dce7eb; background: var(--navy); }
@@ -588,3 +589,54 @@ h1 { margin: 7px 0 8px; font-size: clamp(28px, 2.5vw, 36px); font-weight: 600; l
 .badge.gray { color: #5d737e; }
 .service-chip { color: #34767b; }
 .service-chip.residential { color: #71608e; }
+
+/* Keep the page inside display cutouts without reducing desktop work space. */
+.connected-app { --page-gutter: 34px; }
+.connected-app .content { padding-left: max(var(--page-gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--page-gutter), env(safe-area-inset-right, 0px)); padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
+.connected-app .topbar { padding-left: max(var(--page-gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--page-gutter), env(safe-area-inset-right, 0px)); }
+.connected-app .sidebar { padding-top: max(31px, env(safe-area-inset-top, 0px)); padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+.connected-app .page-heading > div, .connected-app .section-title > div { min-width: 0; }
+.connected-app .modal-header > div { min-width: 0; }
+.connected-app .modal-header :is(h2, p) { overflow-wrap: anywhere; }
+.connected-app .modal-body :is(input, select, textarea) { scroll-margin-block: 24px; }
+@media (min-width: 1600px) { .connected-app { --page-gutter: 45px; } }
+@media (max-width: 1250px) { .connected-app { --page-gutter: 26px; } }
+@media (max-width: 960px) {
+  .connected-app .topbar { position: sticky; top: 0; z-index: 35; padding-top: max(14px, env(safe-area-inset-top, 0px)); }
+  .connected-app .sidebar { padding-left: max(18px, env(safe-area-inset-left, 0px)); }
+}
+@media (max-width: 760px) { .connected-app { --page-gutter: 20px; } }
+@media (max-width: 540px) { .connected-app { --page-gutter: 15px; } }
+
+/* Ordinary dialogs respect display cutouts; scanner and viewer own their layouts. */
+.connected-app .modal-backdrop:not(.scanner-backdrop):not(.drawer-backdrop) {
+  --connected-dialog-gutter: 24px;
+  padding: max(var(--connected-dialog-gutter), env(safe-area-inset-top, 0px)) max(var(--connected-dialog-gutter), env(safe-area-inset-right, 0px)) max(var(--connected-dialog-gutter), env(safe-area-inset-bottom, 0px)) max(var(--connected-dialog-gutter), env(safe-area-inset-left, 0px));
+}
+.connected-app .modal-backdrop:not(.scanner-backdrop):not(.drawer-backdrop) > .modal {
+  max-height: calc(100dvh - max(var(--connected-dialog-gutter), env(safe-area-inset-top, 0px)) - max(var(--connected-dialog-gutter), env(safe-area-inset-bottom, 0px)));
+}
+.connected-app .drawer { --connected-drawer-gutter: 28px; --connected-drawer-top: 25px; }
+.connected-app .drawer :is(.modal-header, .drawer-status, .tabs, .drawer-body, .drawer-footer) {
+  padding-left: max(var(--connected-drawer-gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--connected-drawer-gutter), env(safe-area-inset-right, 0px));
+}
+.connected-app .drawer .modal-header { padding-top: max(var(--connected-drawer-top), env(safe-area-inset-top, 0px)); }
+.connected-app .drawer .drawer-footer { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 540px) {
+  .connected-app .modal-backdrop:not(.scanner-backdrop):not(.drawer-backdrop) { --connected-dialog-gutter: 12px; }
+  .connected-app .drawer { --connected-drawer-gutter: 20px; --connected-drawer-top: 22px; }
+}
+@media (max-height: 600px) {
+  .connected-app .modal-backdrop:not(.scanner-backdrop):not(.drawer-backdrop) { --connected-dialog-gutter: 12px; }
+  /* One scroll surface keeps long headings, fields and actions reachable in landscape. */
+  .connected-app .modal:not(.scanner-modal):not(.doc-viewer-loading) { overflow-y: auto; overscroll-behavior: contain; }
+  .connected-app .modal:not(.scanner-modal):not(.doc-viewer-loading) > form { flex: 0 0 auto; }
+  .connected-app .modal:not(.scanner-modal):not(.doc-viewer-loading) :is(.modal-body, .drawer-body) { flex: 0 0 auto; overflow-y: visible; }
+  .connected-app .modal:not(.scanner-modal):not(.doc-viewer-loading) .modal-header { padding-top: 12px; padding-bottom: 12px; }
+  .connected-app .modal:not(.scanner-modal):not(.doc-viewer-loading) .modal-actions { padding-top: 12px; padding-bottom: 12px; }
+  .connected-app .drawer { --connected-drawer-top: 12px; }
+  .connected-app .modal.drawer .modal-header { padding-top: max(var(--connected-drawer-top), env(safe-area-inset-top, 0px)); }
+  .connected-app .drawer .drawer-status { padding-bottom: 12px; }
+  .connected-app .drawer .drawer-footer { padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+}

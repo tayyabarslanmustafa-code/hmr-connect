@@ -155,6 +155,54 @@ function Avatar({ name }) { return <span className="avatar">{initials(name)}</sp
 function Badge({ status }) { const value = STATUS[status] || { label: status, tone: 'gray' }; return <span className={`badge ${value.tone}`}>{value.label}</span> }
 function Loading({ message = 'Connecting your workspace…' }) { return <div className="connected-loading" role="status"><LoaderCircle className="spin" size={29}/><h2>{message}</h2><p>Please wait while your account and access are checked.</p></div> }
 
+export function SharedNavigation({ actor, page, mobileOpen, busy = false, backgroundRef, onClose, onNavigate, onOpenDocuments, onSignOut }) {
+  const sidebarRef = useRef(null), closeRef = useRef(onClose)
+  closeRef.current = onClose
+  const pending = actor.role === 'pending'
+  const nav = [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }, { id: 'referrals', label: 'Referrals', icon: ClipboardList }, ...(actor.role === 'admin' ? [{ id: 'network', label: 'Pharmacists', icon: Users }] : []), { id: 'activity', label: 'Activity log', icon: Activity }]
+  useEffect(() => {
+    if (!mobileOpen) return
+    const mobile = window.matchMedia('(max-width: 960px)')
+    if (!mobile.matches) { closeRef.current(); return }
+    const sidebar = sidebarRef.current, previous = document.activeElement
+    const overflow = document.body.style.overflow, background = backgroundRef?.current, wasInert = background?.inert
+    document.body.style.overflow = 'hidden'
+    if (background) background.inert = true
+    sidebar?.querySelector('.connected-sidebar-close')?.focus()
+    function keyboard(event) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeRef.current(); return }
+      if (event.key !== 'Tab' || !sidebar) return
+      const controls = [...sidebar.querySelectorAll('button:not([disabled]), a[href]')].filter(control => control.getClientRects().length)
+      if (!controls.length) { event.preventDefault(); sidebar.focus(); return }
+      const active = document.activeElement
+      if (!sidebar.contains(active) || (event.shiftKey && active === controls[0]) || (!event.shiftKey && active === controls.at(-1))) {
+        event.preventDefault(); (event.shiftKey ? controls.at(-1) : controls[0]).focus()
+      }
+    }
+    function resized(event) { if (!event.matches) closeRef.current() }
+    document.addEventListener('keydown', keyboard); mobile.addEventListener('change', resized)
+    return () => {
+      document.body.style.overflow = overflow
+      if (background) background.inert = wasInert
+      document.removeEventListener('keydown', keyboard); mobile.removeEventListener('change', resized)
+      if (previous?.isConnected && !previous.disabled && previous.getClientRects().length) previous.focus()
+      else if (sidebar?.isConnected && !mobile.matches) sidebar.querySelector('[aria-current="page"]')?.focus()
+    }
+  }, [mobileOpen, backgroundRef])
+  function choose(id) { onClose(); onNavigate(id) }
+  return <>
+    {mobileOpen && <div className="sidebar-overlay" onClick={onClose} aria-hidden="true"/>}
+    <aside ref={sidebarRef} id="shared-navigation" className={`sidebar ${mobileOpen ? 'open' : ''}`} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} aria-label="Shared workspace navigation" tabIndex={-1}>
+      <div className="connected-sidebar-header"><Brand/><button type="button" className="icon-button connected-sidebar-close" aria-label="Close navigation" onClick={onClose}><X size={22}/></button></div>
+      <div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div>
+      <button className="nav-item" onClick={() => { onClose(); onOpenDocuments() }} disabled={busy}><FileText size={20}/><span>My HMR folders</span></button>
+      <p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p>
+      <nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => choose(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.9</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={onSignOut} disabled={busy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div>
+    </aside>
+  </>
+}
+
 function Dialog({ title, subtitle, onClose, children, drawer = false, busy = false }) {
   const box = useRef(null), closeRef = useRef(onClose), busyRef = useRef(busy)
   closeRef.current = onClose; busyRef.current = busy
@@ -167,11 +215,13 @@ function Dialog({ title, subtitle, onClose, children, drawer = false, busy = fal
       if (event.key !== 'Tab' || !box.current) return
       const controls = [...box.current.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]')].filter(el => el.getClientRects().length)
       if (!controls.length) { event.preventDefault(); box.current.focus(); return }
-      if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1).focus() }
-      else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0].focus() }
+      const active = document.activeElement
+      if (!box.current.contains(active) || (event.shiftKey && active === controls[0]) || (!event.shiftKey && active === controls.at(-1))) {
+        event.preventDefault(); (event.shiftKey ? controls.at(-1) : controls[0]).focus()
+      }
     }
     document.addEventListener('keydown', keyboard)
-    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); previous?.focus() }
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); if (previous?.isConnected && !previous.disabled) previous.focus() }
   }, [])
   return <div className={`modal-backdrop ${drawer ? 'drawer-backdrop' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose() }}><section className={`modal ${drawer ? 'drawer' : 'wide'}`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1}><header className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" aria-label="Close dialog" onClick={onClose} disabled={busy}><X size={21}/></button></header>{children}</section></div>
 }
@@ -181,6 +231,7 @@ export default function ConnectedApp() {
   const connection = useWorkspace(section === 'shared')
   const [page, setPage] = useState('overview'), [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('all'), [programFilter, setProgramFilter] = useState('all')
   const [mobileOpen, setMobileOpen] = useState(false), [selectedId, setSelectedId] = useState(null), [creating, setCreating] = useState(false)
+  const sharedMainRef = useRef(null)
   const { session, authReady, recovery, workspace, refreshing, error, notice, mutationBusy, lastLoaded } = connection
   useEffect(() => { setSection('documents'); setPage('overview'); setSearch(''); setStatusFilter('all'); setProgramFilter('all'); setSelectedId(null); setCreating(false); setMobileOpen(false) }, [session?.user?.id])
   useEffect(() => { if (workspace?.actor.role !== 'admin' && page === 'network') setPage('overview') }, [workspace?.actor.role, page])
@@ -197,10 +248,9 @@ export default function ConnectedApp() {
   const nav = [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }, { id: 'referrals', label: 'Referrals', icon: ClipboardList }, ...(admin ? [{ id: 'network', label: 'Pharmacists', icon: Users }] : []), { id: 'activity', label: 'Activity log', icon: Activity }]
   function navigate(id) { setPage(id); setMobileOpen(false) }
   const titles = { overview: pending ? 'Your account is connected.' : 'Care, coordinated.', referrals: 'Referral workspace', network: 'Pharmacist network', activity: 'A record of every step' }
-  return <div className="app-shell connected-app">
-    {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)}/>}
-    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div><button className="nav-item" onClick={() => setSection('documents')} disabled={mutationBusy}><FileText size={20}/><span>My HMR folders</span></button><p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p><nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.6</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={connection.signOut} disabled={mutationBusy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div></aside>
-    <div className="main-shell"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">Workspace <ChevronRight size={14}/><strong>{nav.find(item => item.id === page)?.label || 'Overview'}</strong></span></div><div className="topbar-right"><span className={`connected-label ${error ? 'connection-error' : ''}`}><Database size={15}/>{refreshing ? 'Refreshing…' : error ? 'Refresh needed' : 'Database connected'}</span><div className="connected-user"><Avatar name={actor.name}/><div><strong>{actor.name || actor.email}</strong><span>{roleLabel(actor)}</span></div></div></div></header>
+  return <div className="app-shell connected-app shared-workspace">
+    <SharedNavigation actor={actor} page={page} mobileOpen={mobileOpen} busy={mutationBusy} backgroundRef={sharedMainRef} onClose={() => setMobileOpen(false)} onNavigate={navigate} onOpenDocuments={() => setSection('documents')} onSignOut={connection.signOut}/>
+    <div className="main-shell" ref={sharedMainRef}><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="shared-navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">Workspace <ChevronRight size={14}/><strong>{nav.find(item => item.id === page)?.label || 'Overview'}</strong></span></div><div className="topbar-right"><span className={`connected-label ${error ? 'connection-error' : ''}`}><Database size={15}/>{refreshing ? 'Refreshing…' : error ? 'Refresh needed' : 'Database connected'}</span><div className="connected-user"><Avatar name={actor.name}/><div><strong>{actor.name || actor.email}</strong><span>{roleLabel(actor)}</span></div></div></div></header>
       <main className="content"><div className="preview-note"><ShieldCheck size={17}/><p><strong>Connected development workspace.</strong> Shared records are saved to the database. Use fictional TEST information only.</p></div>
         {error && <div className="error-banner connected-banner" role="alert">{error}</div>}
         {notice && <div className={`connected-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><span>{notice.kind === 'success' ? <CheckCircle2 size={19}/> : <Database size={19}/>}</span><p>{notice.text}</p><button className="icon-button" aria-label="Dismiss message" onClick={() => connection.setNotice(null)}><X size={17}/></button></div>}
@@ -211,7 +261,7 @@ export default function ConnectedApp() {
           {page === 'network' && admin && <Network snapshot={workspace}/>}
           {page === 'activity' && <section className="panel activity-panel"><div className="section-title"><div><p className="eyebrow">SERVER-RECORDED HISTORY</p><h2>Activity log <span className="count-pill">{workspace.audit.length}</span></h2></div></div><ActivityList events={workspace.audit} snapshot={workspace} onOpen={setSelectedId}/></section>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.6 · Development database · Fictional records</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.9.0 · Development database · Fictional records</span></footer>
       </main>
     </div>
     {creating && canCreate && <CreateReferral snapshot={workspace} busy={mutationBusy} onClose={() => setCreating(false)} onCreate={async payload => { const result = await connection.runCommand('CREATE_REFERRAL', payload); setCreating(false); setSelectedId(result.caseId); setPage('referrals'); setSearch(''); setStatusFilter('all'); setProgramFilter('all') }}/ >}
@@ -219,9 +269,16 @@ export default function ConnectedApp() {
   </div>
 }
 
-function ReferralTable({ items, snapshot, onOpen }) {
+export function ReferralTable({ items, snapshot, onOpen }) {
   if (!items.length) return <div className="empty-state"><ClipboardList size={33}/><h3>No referrals in this view</h3><p>Records appear here when they are created and available to your account.</p></div>
-  return <div className="table-scroll"><table className="referral-table"><thead><tr><th>Patient / referral</th><th>Service</th><th>Status</th><th>Pharmacist</th><th>Received</th><th><span className="sr-only">Open referral</span></th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><button className="patient-cell" onClick={() => onOpen(item.id)}><Avatar name={item.patientName}/><span><strong>{item.patientName}</strong><small>{item.reference} <span>·</span> {item.postcode}</small></span></button></td><td><span className={`service-chip ${item.program === 'RMMR' ? 'residential' : ''}`}>{item.program}</span></td><td><Badge status={item.status}/></td><td><span className={item.assignedTo ? 'pharmacist-cell' : 'unassigned'}>{item.assignedTo ? displayUser(snapshot,item.assignedTo) : 'Unallocated'}</span></td><td className="date-cell">{dateLabel(item.createdAt)}</td><td><button className="icon-button table-open" aria-label={`Open referral ${item.reference}`} onClick={() => onOpen(item.id)}><ChevronRight size={19}/></button></td></tr>)}</tbody></table></div>
+  return <div className="connected-referral-records">
+    <div className="table-scroll connected-referral-table"><table className="referral-table"><caption className="sr-only">Accessible referrals</caption><thead><tr><th scope="col">Patient / referral</th><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Pharmacist</th><th scope="col">Received</th><th scope="col"><span className="sr-only">Open referral</span></th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><button className="patient-cell" onClick={() => onOpen(item.id)}><Avatar name={item.patientName}/><span><strong>{item.patientName}</strong><small>{item.reference} <span>·</span> {item.postcode}</small></span></button></td><td><span className={`service-chip ${item.program === 'RMMR' ? 'residential' : ''}`}>{item.program}</span></td><td><Badge status={item.status}/></td><td><span className={item.assignedTo ? 'pharmacist-cell' : 'unassigned'}>{item.assignedTo ? displayUser(snapshot,item.assignedTo) : 'Unallocated'}</span></td><td className="date-cell">{dateLabel(item.createdAt)}</td><td><button className="icon-button table-open" aria-label={`Open referral ${item.reference}`} onClick={() => onOpen(item.id)}><ChevronRight size={19}/></button></td></tr>)}</tbody></table></div>
+    <ul className="connected-referral-cards" aria-label="Referrals">{items.map(item => <li key={item.id}><article className="connected-referral-card">
+      <header><Avatar name={item.patientName}/><div><h3>{item.patientName}</h3><p>{item.reference} <span aria-hidden="true">·</span> {item.postcode}</p></div></header>
+      <dl><div><dt>Service</dt><dd><span className={`service-chip ${item.program === 'RMMR' ? 'residential' : ''}`}>{item.program}</span></dd></div><div><dt>Status</dt><dd><Badge status={item.status}/></dd></div><div className="connected-referral-card-wide"><dt>Pharmacist</dt><dd>{item.assignedTo ? displayUser(snapshot,item.assignedTo) : 'Unallocated'}</dd></div><div className="connected-referral-card-wide"><dt>Received</dt><dd>{dateLabel(item.createdAt)}</dd></div></dl>
+      <button className="button secondary" aria-label={`Open referral ${item.reference}`} onClick={() => onOpen(item.id)}>Open referral<ChevronRight size={18}/></button>
+    </article></li>)}</ul>
+  </div>
 }
 
 function CreateReferral({ snapshot, busy, onClose, onCreate }) {

@@ -1,5 +1,5 @@
 /* A focused account flow: visible choices, readable forms and a clear next step. */
-.account-shell { display: grid; grid-template-columns: minmax(350px, .92fr) minmax(450px, 1.08fr); min-height: 100dvh; background: #f5f8fa; }
+.account-shell { display: grid; grid-template-columns: minmax(350px, .92fr) minmax(450px, 1.08fr); min-height: 100vh; min-height: 100dvh; min-width: 0; background: #f5f8fa; }
 .account-story { display: flex; flex-direction: column; justify-content: space-between; gap: 45px; padding: 43px clamp(35px, 5.3vw, 90px); color: #d6e9ed; background: #102f3b; }
 .account-brand { display: flex; align-items: center; gap: 11px; color: #fff; }
 .account-brand > span:last-child { font-size: 28px; font-weight: 650; letter-spacing: -1.1px; line-height: 1.15; }
@@ -18,7 +18,7 @@
 .account-start-steps i { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #497078; border-radius: 50%; color: #b9e0d8; font-size: 12px; font-style: normal; }
 .account-story-foot { display: flex; align-items: center; gap: 8px; color: #a4c3cc; font-size: 13px; }
 .account-form-side { display: flex; align-items: center; justify-content: center; padding: 42px 36px; min-width: 0; }
-.account-card { width: 100%; max-width: 480px; padding: 33px 33px 27px; border: 1px solid #e0e9ee; border-radius: 19px; background: #fff; box-shadow: 0 7px 30px #153e4d05; }
+.account-card { width: 100%; min-width: 0; max-width: 480px; padding: 33px 33px 27px; border: 1px solid #e0e9ee; border-radius: 19px; background: #fff; box-shadow: 0 7px 30px #153e4d05; overflow-wrap: anywhere; }
 .account-tabs { display: flex; gap: 5px; padding: 5px; margin-bottom: 29px; background: #f0f5f7; border: 1px solid #e4ecef; border-radius: 11px; }
 .account-tabs button { flex: 1; min-height: 44px; padding: 10px 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: #617d88; font-size: 15px; font-weight: 600; }
 .account-tabs button.active { border-color: #d6e5e6; background: #fff; color: #087f82; box-shadow: 0 2px 4px #24455108; }
@@ -43,7 +43,7 @@
 .account-field input[aria-invalid="true"] { border-color: #bf7765; }
 .account-password { display: flex; position: relative; align-items: center; }
 .account-password > input { padding-right: 91px; }
-.account-password > button { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 79px; min-height: 42px; padding: 8px; border: 0; border-radius: 5px; background: transparent; color: #6d8793; font-size: 13px; }
+.account-password > button { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 79px; min-height: 44px; padding: 8px; border: 0; border-radius: 5px; background: transparent; color: #6d8793; font-size: 14px; }
 .account-password > button:hover { background: #eff6f6; color: #237f82; }
 .account-field-hint { margin-top: 8px; color: #6e8590; font-size: 14px; line-height: 1.6; }
 .account-field-error { margin-top: 7px; color: #a45343; font-size: 14px; line-height: 1.5; }
@@ -107,7 +107,7 @@
   .account-form-side { padding: 36px 27px; }
 }
 @media (max-width: 800px) {
-  .account-shell { grid-template-columns: minmax(0, 1fr); }
+  .account-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .account-story { min-height: 0; padding: 24px 28px; gap: 0; }
   .account-story-body, .account-story-foot { display: none; }
   .account-brand > span:last-child { font-size: 25px; }
@@ -122,7 +122,7 @@
   .account-tabs { margin-bottom: 25px; }
   .account-tabs button { font-size: 15px; }
   .account-heading h2 { font-size: 27px; letter-spacing: -.65px; }
-  .account-heading > p:not(.account-step-label) { font-size: 15px; }
+  .account-heading > p:not(.account-step-label) { font-size: 16px; }
   .account-heading { margin-bottom: 23px; }
   .account-field { margin-top: 19px; }
   .account-help { margin-top: 22px; }
@@ -134,4 +134,37 @@
 @media (prefers-reduced-motion: reduce) {
   .account-shell .spin { animation: none; }
   .account-shell * { transition: none; }
+}
+
+/* Comfortable entry forms on compact phones and short landscape windows. */
+.account-shell :is(input, button, summary) { touch-action: manipulation; }
+.account-field input { min-width: 0; scroll-margin-block: 24px; }
+.account-password { min-width: 0; }
+.account-story { padding-top: max(43px, env(safe-area-inset-top, 0px)); padding-left: max(clamp(35px, 5.3vw, 90px), env(safe-area-inset-left, 0px)); padding-bottom: max(43px, env(safe-area-inset-bottom, 0px)); }
+.account-form-side { padding-right: max(36px, env(safe-area-inset-right, 0px)); padding-bottom: max(42px, env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 1120px) {
+  .account-story { padding-left: max(35px, env(safe-area-inset-left, 0px)); }
+  .account-form-side { padding-right: max(27px, env(safe-area-inset-right, 0px)); padding-bottom: max(36px, env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 800px) {
+  .account-story { padding-top: max(24px, env(safe-area-inset-top, 0px)); padding-bottom: 24px; padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
+  .account-form-side { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); padding-bottom: max(38px, env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 500px) {
+  .account-story { padding-top: max(20px, env(safe-area-inset-top, 0px)); padding-bottom: 20px; padding-left: max(23px, env(safe-area-inset-left, 0px)); padding-right: max(23px, env(safe-area-inset-right, 0px)); }
+  .account-form-side { padding-left: max(17px, env(safe-area-inset-left, 0px)); padding-right: max(17px, env(safe-area-inset-right, 0px)); padding-bottom: max(28px, env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 360px) {
+  .account-form-side { padding-top: 16px; padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+  .account-card { padding: 21px 16px; }
+  .account-heading h2 { font-size: 25px; }
+  .account-tabs { gap: 3px; padding: 4px; }
+  .account-tabs button { padding-left: 6px; padding-right: 6px; }
+}
+@media (max-height: 600px) and (min-width: 801px) {
+  .account-story { padding-top: max(26px, env(safe-area-inset-top, 0px)); padding-bottom: max(26px, env(safe-area-inset-bottom, 0px)); gap: 22px; }
+  .account-story-body { padding-block: 0; }
+  .account-story h1 { font-size: 32px; }
+  .account-document-types { margin-block: 22px; }
+  .account-form-side { align-items: flex-start; padding-top: 26px; }
 }

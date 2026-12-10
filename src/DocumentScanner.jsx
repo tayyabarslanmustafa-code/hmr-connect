@@ -49,7 +49,7 @@ export default function DocumentScanner({ destination, onSave, onClose, returnFo
     const keyboard = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeRequest.current() }
       if (event.key !== 'Tab') return
-      const controls = [...box.current.querySelectorAll('button:not([disabled]),input:not([disabled])')].filter(control => control.getClientRects().length)
+      const controls = [...box.current.querySelectorAll('button:not([disabled]),input:not([disabled]),summary')].filter(control => control.getClientRects().length)
       if (!controls.length) { event.preventDefault(); box.current.focus(); return }
       if (event.shiftKey && (document.activeElement === controls[0] || !box.current.contains(document.activeElement))) { event.preventDefault(); controls.at(-1).focus() }
       else if (!event.shiftKey && (document.activeElement === controls.at(-1) || !box.current.contains(document.activeElement))) { event.preventDefault(); controls[0].focus() }
@@ -156,7 +156,7 @@ export default function DocumentScanner({ destination, onSave, onClose, returnFo
 
   return <div className="modal-backdrop scanner-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) requestClose() }}>
     <section className="modal scanner-modal" role="dialog" aria-modal="true" aria-labelledby="scanner-title" aria-describedby="scanner-destination" tabIndex={-1} ref={box}>
-      <header className="modal-header"><div><h2 id="scanner-title">Scan document</h2><p id="scanner-destination"><strong>{destination.patientLabel}</strong><span> · </span>{destination.categoryLabel}</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close scanner"><X size={22}/></button></header>
+      <header className="modal-header"><div><h2 id="scanner-title">Scan document</h2><p id="scanner-destination" title={`${destination.patientLabel} · ${destination.categoryLabel}`}><strong>{destination.patientLabel}</strong><span> · </span>{destination.categoryLabel}</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close scanner"><X size={22}/></button></header>
       {discardPrompt ? <>
         <div className="modal-body scanner-discard"><h3>Discard this scan?</h3><p role="alert">These pages have not been saved to your account. Closing will clear them from the scanner.</p><p>If you downloaded the PDF, that copy stays on your device.</p></div>
         <footer className="modal-actions"><button type="button" className="button secondary" ref={keepButton} onClick={() => setDiscardPrompt(false)}>Keep scanning</button><button type="button" className="button scanner-discard-button" onClick={() => { operation.current?.controller.abort(); closeCallback.current() }}>Discard scan</button></footer>
@@ -168,7 +168,7 @@ export default function DocumentScanner({ destination, onSave, onClose, returnFo
             <label className={`button secondary scanner-file-input ${busy || full ? 'disabled' : ''}`}><Images size={19}/>Add photos<input type="file" accept="image/*" multiple disabled={Boolean(busy) || full} aria-label="Add photos" onChange={addPhotos}/></label>
             <span className="scanner-page-count">{pages.length} of {SCAN_LIMITS.maxPages} pages</span>
           </div>
-          <p className="scanner-camera-help">Camera options depend on your device. If the camera is unavailable or blocked, use Add photos to choose existing images. JPEG and PNG work best.</p>
+          <details className="scanner-camera-help"><summary>Camera and photo tips</summary><p>Camera options depend on your device. If the camera is unavailable or blocked, use Add photos to choose existing images. JPEG and PNG work best.</p></details>
           {full && <p className="scanner-limit-note">You have reached {SCAN_LIMITS.maxPages} pages. Remove a page to add another, or save this PDF and start a new scan.</p>}
           {busy && <div className="scanner-progress" role="status" aria-live="polite"><LoaderCircle size={20} className="spin"/><p>{statusText}</p></div>}
           {notice && !busy && <p className="scanner-notice" role="status"><CheckCircle2 size={18}/><span>{notice}</span></p>}
@@ -181,7 +181,7 @@ export default function DocumentScanner({ destination, onSave, onClose, returnFo
               const ratio = quarterTurn ? page.height / page.width : page.width / page.height
               return <li className="scanner-page" key={page.id}>
                 <div className="scanner-page-heading"><strong>Page {index + 1}</strong><span>{page.rotation ? `${page.rotation}° clockwise` : 'Original orientation'}</span></div>
-                <div className="scanner-page-preview" style={{ aspectRatio: ratio }}><img src={page.previewUrl} alt={`Scanned page ${index + 1} from ${page.originalName}`} style={{ width: `${quarterTurn ? page.width / page.height * 100 : 100}%`, transform: `translate(-50%, -50%) rotate(${page.rotation}deg)` }}/></div>
+                <div className="scanner-page-stage"><div className="scanner-page-preview" style={{ aspectRatio: ratio, '--scan-page-ratio': ratio }}><img src={page.previewUrl} alt={`Scanned page ${index + 1} from ${page.originalName}`} style={{ width: `${quarterTurn ? page.width / page.height * 100 : 100}%`, transform: `translate(-50%, -50%) rotate(${page.rotation}deg)` }}/></div></div>
                 <div className="scanner-page-actions"><button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => rotatePage(page.id)} aria-label={`Rotate page ${index + 1} clockwise`}>Rotate</button><button type="button" className="button secondary" disabled={Boolean(busy) || index === 0} onClick={() => movePage(page.id, -1)} aria-label={`Move page ${index + 1} earlier`}>Earlier</button><button type="button" className="button secondary" disabled={Boolean(busy) || index === pages.length - 1} onClick={() => movePage(page.id, 1)} aria-label={`Move page ${index + 1} later`}>Later</button><button type="button" className="button secondary scanner-remove" disabled={Boolean(busy)} onClick={() => removePage(page.id)} aria-label={`Remove page ${index + 1}`}><Trash2 size={16}/>Remove</button></div>
               </li>
             })}</ol>
