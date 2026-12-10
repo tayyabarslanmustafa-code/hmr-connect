@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Clock3, Database, FilePlus2, FileText, HeartPulse, LayoutDashboard, LoaderCircle, LogOut, Menu, MessageSquareText, Plus, RefreshCw, Search, ShieldCheck, Stethoscope, Users, X } from 'lucide-react'
-import { supabase } from './supabase'
+import { accountAuth, authBridge, supabase } from './supabase'
 import { createWorkspaceApi, requiresWorkspaceClear, WorkspaceError } from './api'
 import PersonalDocuments from './PersonalDocuments'
+import AuthScreen from './AuthScreen'
+import { AuthFlowError } from './auth-flow'
 
 const api = createWorkspaceApi(supabase)
 const STATUS = {
@@ -20,7 +22,7 @@ const displayUser = (snapshot, id) => snapshot.users.find(u => u.id === id)?.nam
 const safeMessage = error => error?.message || 'The request could not be completed. Please try again.'
 
 function useWorkspace(sharedEnabled) {
-  const [session, setSession] = useState(null), [authReady, setAuthReady] = useState(false)
+  const [session, setSession] = useState(null), [authReady, setAuthReady] = useState(false), [recovery, setRecovery] = useState(null)
   const [workspace, setWorkspace] = useState(null), [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(''), [authError, setAuthError] = useState('')
   const [notice, setNotice] = useState(null), [mutationBusy, setMutationBusy] = useState(false)
@@ -33,9 +35,9 @@ function useWorkspace(sharedEnabled) {
   useEffect(() => {
     mounted.current = true
     const lifetime = ++authLifetime.current
-    let authEvents = 0
-    function adopt(nextSession) {
+    function adopt(authState) {
       if (!mounted.current || lifetime !== authLifetime.current) return
+      const nextSession = authState.session
       const userId = nextSession?.user?.id || null
       if (identity.current.userId !== userId) {
         identity.current = { userId, generation: identity.current.generation + 1 }
@@ -48,22 +50,18 @@ function useWorkspace(sharedEnabled) {
         setRefreshing(false); setMutationBusy(false)
       }
       sessionRef.current = nextSession
-      setSession(nextSession); setAuthReady(true)
+      setSession(nextSession); setRecovery(authState.recovery)
+      setAuthError(authState.error); setAuthReady(authState.ready)
     }
-    // This callback stays synchronous: Supabase work happens in effects afterwards.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => { authEvents += 1; adopt(nextSession) })
-    const initialEventCount = authEvents
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!mounted.current || lifetime !== authLifetime.current || authEvents !== initialEventCount) return
-      if (sessionError) setAuthError(safeMessage(sessionError))
-      adopt(data?.session || null)
-    }).catch(err => { if (mounted.current && lifetime === authLifetime.current && authEvents === initialEventCount) { setAuthError(safeMessage(err)); adopt(null) } })
-    return () => { mounted.current = false; authLifetime.current += 1; subscription.unsubscribe(); loadSequence.current += 1 }
+    // The module bridge already subscribed before React; listeners remain synchronous.
+    const unsubscribe = authBridge.subscribe(adopt)
+    adopt(authBridge.getSnapshot())
+    return () => { mounted.current = false; authLifetime.current += 1; unsubscribe(); loadSequence.current += 1 }
   }, [])
 
   const refresh = useCallback(async ({ checkInvitation = false } = {}) => {
     const current = { ...identity.current }, request = ++loadSequence.current
-    if (!current.userId || !sessionRef.current) return null
+    if (!current.userId || !sessionRef.current || authBridge.getSnapshot().recovery) return null
     const isCurrent = () => mounted.current && identity.current.userId === current.userId && identity.current.generation === current.generation && loadSequence.current === request
     setRefreshing(true); setError('')
     try {
@@ -86,12 +84,12 @@ function useWorkspace(sharedEnabled) {
   }, [])
 
   useEffect(() => {
-    if (!session?.user?.id || !sharedEnabled) return
+    if (!session?.user?.id || !sharedEnabled || recovery) return
     refresh({ checkInvitation: true }).catch(() => {})
-  }, [session?.user?.id, sharedEnabled, refresh])
+  }, [session?.user?.id, sharedEnabled, recovery?.key, refresh])
 
   useEffect(() => {
-    const onFocus = () => { if (sharedEnabledRef.current && sessionRef.current && document.visibilityState === 'visible') refresh().catch(() => {}) }
+    const onFocus = () => { if (sharedEnabledRef.current && sessionRef.current && !authBridge.getSnapshot().recovery && document.visibilityState === 'visible') refresh().catch(() => {}) }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)
     return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
@@ -99,7 +97,7 @@ function useWorkspace(sharedEnabled) {
 
   const runCommand = useCallback(async (type, payload, item = null) => {
     const current = { ...identity.current }
-    if (!current.userId || workspaceRef.current?.actor.id !== current.userId) throw new WorkspaceError('Please sign in again before saving.', { code: 'SESSION_CHANGED' })
+    if (!current.userId || authBridge.getSnapshot().recovery || workspaceRef.current?.actor.id !== current.userId) throw new WorkspaceError('Please sign in again before saving.', { code: 'SESSION_CHANGED' })
     if (mutationLock.current) throw new WorkspaceError('Another change is being saved. Please wait.', { code: 'BUSY' })
     const signature = JSON.stringify([current.userId, type, item?.id || null, item?.version || null, payload])
     const requestId = lastAttempt.current?.signature === signature ? lastAttempt.current.requestId : crypto.randomUUID()
@@ -149,37 +147,13 @@ function useWorkspace(sharedEnabled) {
       return { error: err }
     }
   }
-  return { session, authReady, workspace, refreshing, error, authError, notice, setNotice, mutationBusy, lastLoaded, refresh, runCommand, signOut }
+  return { session, authReady, recovery, workspace, refreshing, error, authError, notice, setNotice, mutationBusy, lastLoaded, refresh, runCommand, signOut }
 }
 
 function Brand() { return <div className="brand connected-brand"><span className="brand-mark"><Plus size={26} strokeWidth={3}/><span/></span><span>pharmassist<span className="brand-sub">CONNECTED CARE</span></span></div> }
 function Avatar({ name }) { return <span className="avatar">{initials(name)}</span> }
 function Badge({ status }) { const value = STATUS[status] || { label: status, tone: 'gray' }; return <span className={`badge ${value.tone}`}>{value.label}</span> }
 function Loading({ message = 'Connecting your workspace…' }) { return <div className="connected-loading" role="status"><LoaderCircle className="spin" size={29}/><h2>{message}</h2><p>Please wait while your account and access are checked.</p></div> }
-
-function AuthScreen({ initialError }) {
-  const [mode, setMode] = useState('signin'), [name, setName] = useState('')
-  const [email, setEmail] = useState(''), [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false), [error, setError] = useState(initialError || ''), [message, setMessage] = useState('')
-  const busyRef = useRef(false)
-  async function submit(event) {
-    event.preventDefault()
-    if (busyRef.current) return
-    busyRef.current = true; setBusy(true); setError(''); setMessage('')
-    try {
-      const result = mode === 'signin'
-        ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
-        : await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: name.trim() }, emailRedirectTo: window.location.origin + window.location.pathname } })
-      if (result.error) throw result.error
-      if (mode === 'signup' && !result.data.session) {
-        setMessage('Check your email to confirm your account, then sign in to open your personal HMR document workspace. Shared team access is managed separately.')
-        setPassword(''); setMode('signin')
-      }
-    } catch (err) { setError(safeMessage(err)) }
-    finally { busyRef.current = false; setBusy(false) }
-  }
-  return <main className="connected-auth"><section className="auth-story"><Brand/><div><p className="eyebrow">PHARMASSIST DEVELOPMENT</p><h1>Every HMR.<br/>All your documents together.</h1><p>Your personal pharmacist workspace for HMR documents, consent forms, referrals and reports.</p><div className="auth-benefits"><span><Database size={19}/>Saved HMR folders</span><span><ShieldCheck size={19}/>Private to your account</span><span><FileText size={19}/>Four document categories</span></div></div><p className="auth-caption">Development environment · fictional records only</p></section><section className="auth-form-side"><form className="connected-auth-card" onSubmit={submit}><span className="auth-form-icon"><HeartPulse size={25}/></span><p className="eyebrow">CONNECTED WORKSPACE</p><h2>{mode === 'signin' ? 'Welcome to Pharmassist' : 'Create your pharmacist account'}</h2><p>{mode === 'signin' ? 'Sign in to your personal HMR document workspace.' : 'Confirm your email to create HMR folders and save your documents.'}</p>{error && <div className="error-banner" role="alert">{error}</div>}{message && <div className="info-box" role="status"><CheckCircle2 size={20}/><p>{message}</p></div>}{mode === 'signup' && <label className="field"><span>Your name</span><input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy}/></label>}<label className="field"><span>Email address</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} autoComplete="email" disabled={busy}/></label><label className="field"><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} disabled={busy}/>{mode === 'signup' && <small>Use at least 8 characters.</small>}</label><button className="button primary auth-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle size={18} className="spin"/>Please wait…</> : mode === 'signin' ? 'Sign in' : 'Create account'}</button><button type="button" className="auth-switch" disabled={busy} onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'Create a new account' : 'Already have an account? Sign in'}</button><div className="auth-boundary"><Database size={17}/><p>Development build: use fictional TEST folders and sample documents only.</p></div><a className="demo-link" href="?demo=1">Explore the separate local demonstration<BookOpen size={15}/></a></form></section></main>
-}
 
 function Dialog({ title, subtitle, onClose, children, drawer = false, busy = false }) {
   const box = useRef(null), closeRef = useRef(onClose), busyRef = useRef(busy)
@@ -203,16 +177,17 @@ function Dialog({ title, subtitle, onClose, children, drawer = false, busy = fal
 }
 
 export default function ConnectedApp() {
-  const [section, setSection] = useState('documents')
+  const [section, setSection] = useState('documents'), [authView, setAuthView] = useState('signin')
   const connection = useWorkspace(section === 'shared')
   const [page, setPage] = useState('overview'), [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('all'), [programFilter, setProgramFilter] = useState('all')
   const [mobileOpen, setMobileOpen] = useState(false), [selectedId, setSelectedId] = useState(null), [creating, setCreating] = useState(false)
-  const { session, authReady, workspace, refreshing, error, notice, mutationBusy, lastLoaded } = connection
+  const { session, authReady, recovery, workspace, refreshing, error, notice, mutationBusy, lastLoaded } = connection
   useEffect(() => { setSection('documents'); setPage('overview'); setSearch(''); setStatusFilter('all'); setProgramFilter('all'); setSelectedId(null); setCreating(false); setMobileOpen(false) }, [session?.user?.id])
   useEffect(() => { if (workspace?.actor.role !== 'admin' && page === 'network') setPage('overview') }, [workspace?.actor.role, page])
   const filtered = useMemo(() => (workspace?.cases || []).filter(item => (statusFilter === 'all' || statusFilter === item.status) && (programFilter === 'all' || programFilter === item.program) && `${item.patientName} ${item.reference} ${item.postcode} ${item.clinicName || ''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search, statusFilter, programFilter])
   if (!authReady) return <Loading/>
-  if (!session) return <AuthScreen initialError={connection.authError}/>
+  if (recovery && session?.user.id === recovery.userId) return <AuthScreen key={`recovery:${recovery.key}`} authApi={accountAuth} recoveryContext={recovery} onRecoveryComplete={context => { setAuthView('signin'); setSection('documents'); return authBridge.completeRecovery(context) }} onRecoveryCancel={async destination => { if (!authBridge.isRecoveryCurrent(recovery)) throw new AuthFlowError('Your reset session is no longer active. Please sign in again.', { code: 'recovery_required', linkExpired: true }); setAuthView(destination === 'reset' ? 'reset' : 'signin'); const result = await connection.signOut(); if (result.error) throw result.error }}/>
+  if (!session) return <AuthScreen authApi={accountAuth} initialError={connection.authError} initialView={authView}/>
   if (section === 'documents') return <PersonalDocuments key={session.user.id} session={session} onSignOut={connection.signOut} onOpenShared={() => setSection('shared')}/>
   if (!workspace) return <main className="connected-gateway"><Brand/><div className="connected-documents-return"><button className="button secondary" onClick={() => setSection('documents')}>My HMR folders</button></div>{error ? <section className="connected-retry"><h1>Your workspace could not load</h1><p role="alert">{error}</p><div className="action-row"><button className="button primary" disabled={refreshing} onClick={() => connection.refresh({ checkInvitation: true }).catch(() => {})}><RefreshCw size={17} className={refreshing ? 'spin' : ''}/>Try again</button><button className="button secondary" onClick={connection.signOut}>Sign out</button></div></section> : <Loading/>}</main>
   const actor = workspace.actor, pending = actor.role === 'pending', admin = actor.role === 'admin'
@@ -224,7 +199,7 @@ export default function ConnectedApp() {
   const titles = { overview: pending ? 'Your account is connected.' : 'Care, coordinated.', referrals: 'Referral workspace', network: 'Pharmacist network', activity: 'A record of every step' }
   return <div className="app-shell connected-app">
     {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)}/>}
-    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div><button className="nav-item" onClick={() => setSection('documents')} disabled={mutationBusy}><FileText size={20}/><span>My HMR folders</span></button><p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p><nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.5</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={connection.signOut} disabled={mutationBusy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div></aside>
+    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><Database size={19}/></span><span>Shared workspace<small>Development database</small></span></div><button className="nav-item" onClick={() => setSection('documents')} disabled={mutationBusy}><FileText size={20}/><span>My HMR folders</span></button><p className="nav-heading connected-secondary-heading">SHARED COORDINATION</p><nav aria-label="Main navigation">{nav.filter(item => !pending || item.id === 'overview').map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><item.icon size={20}/><span>{item.label}</span></button>)}</nav><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">BUILD 0.6</span><h3>A shared foundation.</h3><p>Database records follow your account's approved access.</p></div><a className="nav-item" href="?demo=1"><BookOpen size={18}/><span>Local demonstration</span></a><button className="nav-item" onClick={connection.signOut} disabled={mutationBusy}><LogOut size={18}/><span>Sign out</span></button><div className="sidebar-foot"><ShieldCheck size={15}/><span>Fictional records only</span></div></div></aside>
     <div className="main-shell"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">Workspace <ChevronRight size={14}/><strong>{nav.find(item => item.id === page)?.label || 'Overview'}</strong></span></div><div className="topbar-right"><span className={`connected-label ${error ? 'connection-error' : ''}`}><Database size={15}/>{refreshing ? 'Refreshing…' : error ? 'Refresh needed' : 'Database connected'}</span><div className="connected-user"><Avatar name={actor.name}/><div><strong>{actor.name || actor.email}</strong><span>{roleLabel(actor)}</span></div></div></div></header>
       <main className="content"><div className="preview-note"><ShieldCheck size={17}/><p><strong>Connected development workspace.</strong> Shared records are saved to the database. Use fictional TEST information only.</p></div>
         {error && <div className="error-banner connected-banner" role="alert">{error}</div>}
@@ -236,7 +211,7 @@ export default function ConnectedApp() {
           {page === 'network' && admin && <Network snapshot={workspace}/>}
           {page === 'activity' && <section className="panel activity-panel"><div className="section-title"><div><p className="eyebrow">SERVER-RECORDED HISTORY</p><h2>Activity log <span className="count-pill">{workspace.audit.length}</span></h2></div></div><ActivityList events={workspace.audit} snapshot={workspace} onOpen={setSelectedId}/></section>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.5 · Development database · Fictional records</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Better connected care.</span><span>Build 0.6 · Development database · Fictional records</span></footer>
       </main>
     </div>
     {creating && canCreate && <CreateReferral snapshot={workspace} busy={mutationBusy} onClose={() => setCreating(false)} onCreate={async payload => { const result = await connection.runCommand('CREATE_REFERRAL', payload); setCreating(false); setSelectedId(result.caseId); setPage('referrals'); setSearch(''); setStatusFilter('all'); setProgramFilter('all') }}/ >}

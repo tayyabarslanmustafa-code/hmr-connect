@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ChevronRight, ClipboardList, CloudUpload, Download, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudUpload, Download, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
 import { supabase } from './supabase'
 import { attachmentFilename, completeDocumentUpload, createDocumentsApi, describeDocumentFile, documentAccessRevoked, DocumentsError } from './documents-api'
 import './documents.css'
@@ -24,17 +24,27 @@ const descriptorFor = doc => ({ fileName: doc.fileName, mimeType: doc.mimeType, 
 
 function Brand() { return <div className="brand connected-brand"><span className="brand-mark"><Plus size={26} strokeWidth={3}/><span/></span><span>pharmassist<span className="brand-sub">CONNECTED CARE</span></span></div> }
 
+function GettingStarted() {
+  return <ol className="doc-start-steps" aria-label="How to use your document workspace">
+    <li><span>1</span><div><strong>Create a folder</strong><p>Use a fictional patient or case label.</p></div></li>
+    <li><span>2</span><div><strong>Choose a document type</strong><p>HMR document, consent, referral or report.</p></div></li>
+    <li><span>3</span><div><strong>Save and download</strong><p>Choose a file. Download it once saved.</p></div></li>
+  </ol>
+}
+
 function FolderDialog({ busy, onClose, onCreate }) {
-  const [patientLabel, setPatientLabel] = useState('TEST '), [title, setTitle] = useState('Home Medicines Review'), [error, setError] = useState('')
-  const box = useRef(null), lock = useRef(false), request = useRef(null), closeRef = useRef(onClose), busyRef = useRef(busy)
+  const [patientLabel, setPatientLabel] = useState('TEST '), [title, setTitle] = useState(''), [error, setError] = useState(''), [invalidField, setInvalidField] = useState('')
+  const box = useRef(null), titleOptions = useRef(null), lock = useRef(false), request = useRef(null), closeRef = useRef(onClose), busyRef = useRef(busy)
   closeRef.current = onClose; busyRef.current = busy
   useEffect(() => {
     const previous = document.activeElement, overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'; box.current?.querySelector('input')?.focus()
+    document.body.style.overflow = 'hidden'
+    const input = box.current?.querySelector('input')
+    input?.focus(); input?.setSelectionRange(input.value.length, input.value.length)
     const keyboard = event => {
       if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); closeRef.current() }
       if (event.key !== 'Tab') return
-      const controls = [...box.current.querySelectorAll('button:not([disabled]),input:not([disabled])')]
+      const controls = [...box.current.querySelectorAll('button:not([disabled]),input:not([disabled]),summary')].filter(control => control.getClientRects().length)
       if (!controls.length) { event.preventDefault(); box.current.focus(); return }
       if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1).focus() }
       else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0].focus() }
@@ -44,23 +54,47 @@ function FolderDialog({ busy, onClose, onCreate }) {
   }, [])
   async function submit(event) {
     event.preventDefault(); if (busy || lock.current) return
-    lock.current = true; setError('')
-    const payload = { patientLabel: patientLabel.trim(), title: title.trim() }, signature = JSON.stringify(payload)
+    setError(''); setInvalidField('')
+    const payload = { patientLabel: patientLabel.trim(), title: title.trim() || 'Home Medicines Review' }
+    if (!/^TEST[\s_:-]/i.test(payload.patientLabel) || payload.patientLabel.length < 6 || payload.patientLabel.length > 120 || /[\x00-\x1f\x7f]/.test(payload.patientLabel)) {
+      setError('Enter a fictional label beginning with TEST, for example TEST Alex Example.')
+      setInvalidField('patientLabel'); box.current.querySelector('#doc-patient-label')?.focus(); return
+    }
+    if (payload.title.length < 2 || payload.title.length > 160 || /[\x00-\x1f\x7f]/.test(payload.title)) {
+      setError('Use a folder title of 2–160 characters, or leave it blank for Home Medicines Review.')
+      setInvalidField('title'); titleOptions.current.open = true; box.current.querySelector('#doc-folder-name')?.focus(); return
+    }
+    lock.current = true
+    const signature = JSON.stringify(payload)
     if (request.current?.signature !== signature) request.current = { signature, id: crypto.randomUUID() }
     try { await onCreate(payload, request.current.id) }
     catch (err) { setError(messageOf(err)); if (!err.outcomeUnknown) request.current = null }
     finally { lock.current = false }
   }
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose() }}><section className="modal doc-folder-modal" role="dialog" aria-modal="true" aria-label="Create HMR folder" tabIndex={-1} ref={box}><header className="modal-header"><div><h2>Create an HMR folder</h2><p>Keep this HMR's documents together in your account.</p></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close dialog"><X size={21}/></button></header><form onSubmit={submit}><div className="modal-body">{error && <div className="error-banner" role="alert">{error}</div>}<label className="field"><span>Patient or case label <b>*</b></span><input value={patientLabel} onChange={event => setPatientLabel(event.target.value)} minLength={6} maxLength={120} required disabled={busy} placeholder="TEST Alex Example"/><small>Use a fictional label beginning with TEST in this development build.</small></label><label className="field"><span>Folder title <b>*</b></span><input value={title} onChange={event => setTitle(event.target.value)} minLength={2} maxLength={160} required disabled={busy}/></label><div className="doc-folder-types">{CATEGORIES.map(category => <span key={category.id}><category.icon size={16}/>{category.label}</span>)}</div><p className="field-hint">Your folder and its files are private to your account. Creating a folder does not submit a referral or report.</p></div><footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? <LoaderCircle size={17} className="spin"/> : <FolderOpen size={17}/>} {busy ? 'Creating…' : 'Create folder'}</button></footer></form></section></div>
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
+    <section className="modal doc-folder-modal" role="dialog" aria-modal="true" aria-labelledby="doc-folder-dialog-title" aria-describedby="doc-folder-dialog-description" tabIndex={-1} ref={box}>
+      <header className="modal-header"><div><h2 id="doc-folder-dialog-title">Create an HMR folder</h2><p id="doc-folder-dialog-description">Give it a label, then add your documents.</p></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close folder dialog"><X size={21}/></button></header>
+      <form onSubmit={submit} noValidate>
+        <div className="modal-body">
+          {error && <div className="error-banner" id="doc-folder-error" role="alert">{error}</div>}
+          <label className="field" htmlFor="doc-patient-label"><span>Fictional patient or case label <b>Required</b></span><input id="doc-patient-label" value={patientLabel} onChange={event => setPatientLabel(event.target.value)} maxLength={120} required disabled={busy} placeholder="TEST Alex Example" aria-invalid={invalidField === 'patientLabel' || undefined} aria-describedby={invalidField === 'patientLabel' ? 'doc-label-help doc-folder-error' : 'doc-label-help'}/><small id="doc-label-help">Keep TEST at the start. Use a sample name or case number, never a real patient's details.</small></label>
+          <details className="doc-optional-title" ref={titleOptions}><summary><span>Folder title <small>Optional</small><strong>{title.trim() || 'Home Medicines Review'}</strong></span><ChevronDown size={18}/></summary><label className="field" htmlFor="doc-folder-name"><span>Custom title</span><input id="doc-folder-name" value={title} onChange={event => setTitle(event.target.value)} maxLength={160} disabled={busy} placeholder="Home Medicines Review" aria-invalid={invalidField === 'title' || undefined} aria-describedby={invalidField === 'title' ? 'doc-title-help doc-folder-error' : 'doc-title-help'}/><small id="doc-title-help">Leave blank to use Home Medicines Review.</small></label></details>
+          <p className="doc-folder-next"><Upload size={18}/><span>Next, choose a document type and a file to save. This folder stays private to your account.</span></p>
+        </div>
+        <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? <LoaderCircle size={17} className="spin"/> : <FolderOpen size={17}/>} {busy ? 'Creating folder…' : 'Create folder'}</button></footer>
+      </form>
+    </section>
+  </div>
 }
 
 /** API injection is for isolated component QA; the normal entry point always uses realApi. */
 export default function PersonalDocuments({ session, onSignOut, onOpenShared, api = realApi }) {
   const userId = session.user.id
   const [workspace, setWorkspace] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('')
-  const [notice, setNotice] = useState(null), [search, setSearch] = useState(''), [selectedId, setSelectedId] = useState(null), [categoryFilter, setCategoryFilter] = useState('all')
+  const [notice, setNotice] = useState(null), [search, setSearch] = useState(''), [selectedId, setSelectedId] = useState(null), [categoryFilter, setCategoryFilter] = useState('all'), [fileSearch, setFileSearch] = useState(''), [uploadKind, setUploadKind] = useState('')
   const [creating, setCreating] = useState(false), [actionBusy, setActionBusy] = useState(''), [task, setTask] = useState(null), [mobileOpen, setMobileOpen] = useState(false), [signingOut, setSigningOut] = useState(false)
   const [cleanedIds, setCleanedIds] = useState(() => new Set())
+  const sidebarRef = useRef(null)
   const life = useRef({ active: false, generation: 0 }), currentUser = useRef(userId), readSequence = useRef(0), opened = useRef(null)
   const taskRef = useRef(null), fileRef = useRef(null), actionLock = useRef(null), snapshotRef = useRef(null), urls = useRef(new Set()), timers = useRef(new Set())
   currentUser.current = userId
@@ -97,7 +131,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
 
   useEffect(() => {
     life.current.active = true; life.current.generation += 1
-    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setCategoryFilter('all'); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false)
+    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false)
     opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null
     refresh().catch(() => {})
     return () => { life.current.active = false; life.current.generation += 1; readSequence.current += 1; opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null; urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
@@ -107,6 +141,26 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     window.addEventListener('focus', focus); document.addEventListener('visibilitychange', focus)
     return () => { window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus) }
   }, [refresh, signingOut])
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const previous = document.activeElement, overflow = document.body.style.overflow
+    const mobile = window.matchMedia('(max-width: 960px)')
+    if (!mobile.matches) { setMobileOpen(false); return }
+    document.body.style.overflow = 'hidden'
+    sidebarRef.current?.querySelector('button')?.focus()
+    const keyboard = event => {
+      if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); return }
+      if (event.key !== 'Tab') return
+      const controls = [...sidebarRef.current.querySelectorAll('button:not([disabled])')].filter(control => control.getClientRects().length)
+      if (!controls.length) return
+      if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1).focus() }
+      else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0].focus() }
+    }
+    const resized = event => { if (!event.matches) setMobileOpen(false) }
+    document.addEventListener('keydown', keyboard); mobile.addEventListener('change', resized)
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); mobile.removeEventListener('change', resized); previous?.focus() }
+  }, [mobileOpen])
 
   function reportError(err) {
     if (documentAccessRevoked(err)) { snapshotRef.current = null; setWorkspace(null); clearFiles(); opened.current = null }
@@ -125,8 +179,8 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     try {
       const result = await api.createHmr(payload, requestId)
       if (!isCurrent(token)) return
-      setCreating(false); setSelectedId(result.hmrId); setSearch(''); setCategoryFilter('all')
-      await reloadAfterSave('Your HMR folder was created.', token)
+      setCreating(false); setSelectedId(result.hmrId); setSearch(''); setCategoryFilter('all'); setFileSearch(''); setUploadKind('')
+      await reloadAfterSave('Folder created. Choose a document type below to add your first file.', token)
     } catch (err) { if (isCurrent(token)) reportError(err); throw err }
     finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
   }
@@ -246,39 +300,88 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     } catch (err) { if (isCurrent(token)) { setSigningOut(false); setError(`Sign-out could not be completed. ${messageOf(err)}`) } }
   }
 
-  const folders = useMemo(() => (workspace?.hmrs || []).filter(hmr => `${hmr.patientLabel} ${hmr.title} ${hmr.reference}`.toLowerCase().includes(search.toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search])
+  const folders = useMemo(() => (workspace?.hmrs || []).filter(hmr => `${hmr.patientLabel} ${hmr.title} ${hmr.reference}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search])
   const selected = workspace?.hmrs.find(hmr => hmr.id === selectedId)
   const selectedDocuments = workspace?.documents.filter(doc => doc.hmrId === selectedId) || []
-  const saved = selectedDocuments.filter(doc => doc.status === 'ready' && (categoryFilter === 'all' || doc.kind === categoryFilter))
+  const readyDocuments = selectedDocuments.filter(doc => doc.status === 'ready')
+  const saved = readyDocuments.filter(doc => (categoryFilter === 'all' || doc.kind === categoryFilter) && `${doc.fileName} ${labelFor(doc.kind)}`.toLowerCase().includes(fileSearch.trim().toLowerCase()))
   const unfinished = selectedDocuments.filter(doc => doc.status !== 'ready' && !cleanedIds.has(doc.id) && doc.id !== task?.reservation?.documentId)
   const working = Boolean(actionBusy) || busyPhase(task?.phase)
   const uploadBlocked = working || Boolean(task && task.phase !== 'saved')
   const name = workspace?.account.displayName || session.user.user_metadata?.display_name || session.user.email || 'Your account'
   const totalSaved = workspace?.documents.filter(doc => doc.status === 'ready').length || 0
   const taskDocument = task ? { id: task.reservation?.documentId, ...task.descriptor, hmrId: task.hmrId, kind: task.kind, ...task.reservation, status: 'reserved' } : null
-  function allFolders() { setSelectedId(null); setCategoryFilter('all'); setMobileOpen(false) }
+  const uploadCategory = CATEGORIES.find(category => category.id === uploadKind)
+  const filtersActive = Boolean(fileSearch.trim()) || categoryFilter !== 'all'
+  function allFolders() { setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false) }
+  function openFolder(id) { setSelectedId(id); setCategoryFilter('all'); setFileSearch(''); setUploadKind('') }
+  function clearFileFilters() { setFileSearch(''); setCategoryFilter('all') }
   return <div className="app-shell connected-app personal-documents">
-    {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)}/>}
-    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand/><div className="workspace-name"><span className="workspace-icon"><FolderOpen size={19}/></span><span>My documents<small>Personal pharmacist account</small></span></div><p className="nav-heading">PERSONAL WORKSPACE</p><nav aria-label="Main navigation"><button className="nav-item active" aria-current="page" onClick={allFolders}><FolderClosed size={20}/><span>My HMR folders</span>{workspace?.hmrs.length > 0 && <span className="nav-count">{workspace.hmrs.length}</span>}</button></nav><p className="nav-heading doc-secondary-heading">TEAM WORKSPACE</p><button className="nav-item" onClick={onOpenShared} disabled={working}><UsersIcon/><span>Shared coordination</span></button><div className="sidebar-bottom"><div className="build-card"><span className="build-tag">PERSONAL FILES</span><h3>A place for every document.</h3><p>HMR documents, consent forms, referrals and reports.</p></div><button className="nav-item" onClick={signOut} disabled={signingOut}><LogOut size={18}/><span>{signingOut ? 'Signing out…' : 'Sign out'}</span></button><div className="sidebar-foot"><LockKeyhole size={15}/><span>Files private to your account</span></div></div></aside>
-    <div className="main-shell"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">My documents<ChevronRight size={14}/><strong>{selected ? selected.reference : 'HMR folders'}</strong></span></div><div className="topbar-right"><span className="connected-label"><LockKeyhole size={15}/>Personal workspace</span><div className="connected-user"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>Pharmacist account</span></div></div></div></header>
-      <main className="content"><div className="preview-note"><ShieldCheck size={17}/><p><strong>Development workspace.</strong> Use fictional TEST folders and sample files. Your account does not imply verified professional credentials.</p></div>
-        {notice && <div className={`connected-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.kind === 'success' ? <CheckCircle2 size={19}/> : <FileText size={19}/>}<p>{notice.text}</p><button className="icon-button" onClick={() => setNotice(null)} aria-label="Dismiss message"><X size={16}/></button></div>}
+    {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} aria-hidden="true"/>}
+    <aside ref={sidebarRef} id="personal-navigation" className={`sidebar ${mobileOpen ? 'open' : ''}`} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} aria-label="Workspace navigation">
+      <div className="doc-sidebar-brand"><Brand/><button className="icon-button doc-navigation-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X size={22}/></button></div>
+      <div className="workspace-name"><span className="workspace-icon"><FolderOpen size={19}/></span><span>My documents<small>Personal pharmacist account</small></span></div>
+      <p className="nav-heading">MY WORKSPACE</p>
+      <nav aria-label="Main navigation"><button className="nav-item active" aria-current="page" onClick={allFolders}><FolderClosed size={20}/><span>My HMR folders</span>{workspace?.hmrs.length > 0 && <span className="nav-count">{workspace.hmrs.length}</span>}</button></nav>
+      <p className="nav-heading doc-secondary-heading">TEAM WORKSPACE</p><button className="nav-item" onClick={onOpenShared} disabled={working}><UsersIcon/><span>Shared coordination</span></button>
+      <div className="sidebar-bottom"><div className="build-card"><span className="build-tag">PERSONAL FILES</span><h3>A place for every document.</h3><p>HMR documents, consent forms, referrals and reports.</p></div><button className="nav-item" onClick={signOut} disabled={signingOut}><LogOut size={18}/><span>{signingOut ? 'Signing out…' : 'Sign out'}</span></button><div className="sidebar-foot"><LockKeyhole size={15}/><span>Files private to your account</span></div></div>
+    </aside>
+    <div className="main-shell">
+      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="personal-navigation" onClick={() => setMobileOpen(true)}><Menu size={22}/></button><span className="breadcrumb">My documents<ChevronRight size={14}/><strong>{selected ? selected.reference : 'HMR folders'}</strong></span></div><div className="topbar-right"><span className="connected-label"><LockKeyhole size={15}/>Personal workspace</span><div className="connected-user"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>Personal account</span></div></div></div></header>
+      <main className="content">
+        <div className="preview-note"><ShieldCheck size={18}/><p><strong>Sample workspace.</strong> Fictional TEST labels and sample files only. No real patient information.</p></div>
+        {notice && <div className={`connected-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.kind === 'success' ? <CheckCircle2 size={19}/> : <FileText size={19}/>}<p>{notice.text}</p><button className="icon-button" onClick={() => setNotice(null)} aria-label="Dismiss message"><X size={18}/></button></div>}
         {error && <div className="error-banner connected-banner" role="alert">{error}</div>}
-        <div className="page-heading doc-page-heading"><div><p className="eyebrow">PHARMASSIST / MY DOCUMENTS</p><h1>{selected ? selected.patientLabel : 'My HMR folders'}</h1><p>{selected ? `${selected.title} · ${selected.reference}` : 'Your HMR documents, consent forms, referrals and reports, together.'}</p></div><div className="heading-actions">{selected && <button className="button secondary" onClick={allFolders}><FolderClosed size={17}/>All folders</button>}<button className="button secondary" onClick={() => refresh().catch(() => {})} disabled={loading || signingOut}><RefreshCw size={17} className={loading ? 'spin' : ''}/>{loading ? 'Refreshing…' : 'Refresh'}</button><button className="button primary" onClick={() => setCreating(true)} disabled={!workspace || working || signingOut}><Plus size={18}/>New HMR folder</button></div></div>
-        {signingOut ? <div className="doc-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Signing out and clearing this workspace…</p></div> : !workspace ? <div className="panel doc-loading" role="status">{loading ? <><LoaderCircle className="spin" size={28}/><h2>Opening your document workspace</h2><p>Checking your account and loading your folders.</p></> : <><FolderOpen size={31}/><h2>Your folders could not load</h2><p>Verify your email if needed, then select Refresh to try again.</p></>}</div> : <>
-          {task && <section className={`doc-transfer ${task.phase === 'attention' ? 'needs-attention' : ''}`} aria-live="polite"><div className="doc-transfer-icon">{task.phase === 'saved' ? <CheckCircle2 size={25}/> : busyPhase(task.phase) ? <LoaderCircle className="spin" size={25}/> : <CloudUpload size={25}/>}</div><div className="doc-transfer-body"><strong>{task.descriptor.fileName}</strong><p>{labelFor(task.kind)} · {sizeLabel(task.descriptor.sizeBytes)} · {workspace.hmrs.find(hmr => hmr.id === task.hmrId)?.reference || 'HMR folder'}</p><span className="doc-transfer-status">{{reserving:'Preparing your upload…',checking:'Checking whether this file is already saved…',uploading:'Uploading your file…',confirming:'Confirming the saved file…',attention:'This upload needs attention',saved:'Saved — refreshing the file list'}[task.phase]}</span>{task.error && <p className="doc-transfer-error">{task.error}</p>}{task.phase === 'attention' && <div className="doc-transfer-actions">{!['INVALID_UPLOAD','INVALID_STATE','UPLOAD_EXPIRED'].includes(task.code) && fileRef.current?.taskId === task.id && <button className="button secondary small-button" disabled={working} onClick={() => runUpload(taskRef.current)}>Retry upload</button>}{task.reservation && <button className="button secondary small-button" disabled={working} onClick={() => checkDocument(taskDocument,task)}>Check status</button>}<button className="doc-text-button" disabled={working} onClick={() => removeIncomplete(taskDocument?.id ? taskDocument : null, task)}>Remove unfinished upload</button></div>}</div>{task.phase === 'saved' && <button className="icon-button" aria-label="Dismiss saved upload" onClick={() => updateTask(null)}><X size={17}/></button>}</section>}
-          {!selected ? <><div className="doc-folder-toolbar"><label className="search-input"><Search size={18}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search folders, labels or references…" aria-label="Search HMR folders"/>{search && <button className="clear-search" aria-label="Clear search" onClick={() => setSearch('')}><X size={14}/></button>}</label><span>{workspace.hmrs.length} HMR folder{workspace.hmrs.length===1?'':'s'} <span>·</span> {totalSaved} saved file{totalSaved===1?'':'s'}</span></div>{folders.length ? <section className="doc-folder-grid" aria-label="Your HMR folders">{folders.map(hmr => { const count=workspace.documents.filter(doc=>doc.hmrId===hmr.id&&doc.status==='ready').length; return <button className="doc-folder-card" key={hmr.id} onClick={()=>{setSelectedId(hmr.id);setCategoryFilter('all')}}><div className="doc-folder-top"><span className="doc-folder-symbol"><FolderOpen size={27}/></span><span>{hmr.reference}</span></div><h2>{hmr.patientLabel}</h2><p>{hmr.title}</p><footer><span><FileText size={15}/>{count} saved file{count===1?'':'s'}</span><span>{dateLabel(hmr.createdAt)}</span></footer></button>})}</section> : <section className="panel doc-empty"><span className="doc-empty-icon"><FolderOpen size={40}/></span><p className="eyebrow">YOUR PERSONAL DOCUMENT WORKSPACE</p><h2>{search ? 'No folders match your search' : 'Start with your first HMR folder.'}</h2><p>{search ? 'Try a different label, title or reference.' : 'Create a folder, then save the documents you need for that HMR in one place.'}</p>{!search && <><div className="doc-empty-categories">{CATEGORIES.map(category=><span key={category.id}><category.icon size={19}/>{category.label}</span>)}</div><button className="button primary" onClick={()=>setCreating(true)} disabled={working}><Plus size={18}/>Create HMR folder</button></>}</section>}</> : <>
-            <div className="doc-folder-meta"><span><FolderOpen size={16}/>Created {dateLabel(selected.createdAt)}</span><span><LockKeyhole size={15}/>Private to your account</span></div>
-            <section className="doc-category-grid" aria-label="Document categories">{CATEGORIES.map(category=>{const count=selectedDocuments.filter(doc=>doc.kind===category.id&&doc.status==='ready').length;return <article className={`doc-category ${category.tone} ${categoryFilter===category.id?'selected':''}`} key={category.id}><span className="doc-category-icon"><category.icon size={23}/></span><button className="doc-category-title" onClick={()=>setCategoryFilter(categoryFilter===category.id?'all':category.id)} aria-pressed={categoryFilter===category.id}>{category.label}</button><p>{category.hint}</p><span className="doc-category-count">{count} saved {count===1?'file':'files'}</span><label className={`button secondary doc-upload-button ${uploadBlocked?'disabled':''}`}><Upload size={16}/>Upload<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Upload ${category.singular}`} onChange={event=>chooseFile(event,category.id)}/></label></article>})}</section>
-            <p className="doc-file-guidance">PDF, DOCX, PNG or JPEG · Up to 20 MiB per file. Files are marked Saved after the upload is confirmed.</p>
-            <section className="panel doc-files-panel"><div className="section-title"><div><p className="eyebrow">SAVED IN YOUR ACCOUNT</p><h2>{categoryFilter==='all'?'All documents':labelFor(categoryFilter)}<span className="count-pill">{saved.length}</span></h2></div>{categoryFilter!=='all' && <button className="text-button" onClick={()=>setCategoryFilter('all')}>Show all categories</button>}</div>{saved.length ? <div className="doc-file-list">{saved.map(doc=><article className="doc-file-row" key={doc.id}><span className="doc-file-format"><FileText size={21}/><small>{fileType(doc.fileName)}</small></span><div className="doc-file-main"><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)} <span>·</span> {dateLabel(doc.finalizedAt||doc.createdAt)}</p></div><span className="doc-saved"><CheckCircle2 size={15}/>Saved</span><button className="button secondary small-button" disabled={Boolean(actionBusy)} onClick={()=>download(doc)} aria-label={`Download ${doc.fileName}`}>{actionBusy===`download:${doc.id}`?<LoaderCircle size={16} className="spin"/>:<Download size={16}/>}Download</button></article>)}</div> : <div className="empty-state"><FileText size={31}/><h3>No saved documents here yet</h3><p>Choose Upload in one of the categories above.</p></div>}</section>
-            {unfinished.length>0 && <section className="panel doc-unfinished-panel"><div className="section-title"><div><p className="eyebrow">CONTINUE OR REMOVE</p><h2>Unfinished uploads <span className="count-pill">{unfinished.length}</span></h2></div></div>{unfinished.map(doc=><article className="doc-unfinished-row" key={doc.id}><div><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} · {sizeLabel(doc.sizeBytes)} · {doc.status==='reserved'?'Waiting for a confirmed upload':doc.status==='rejected'?'File could not be accepted':'File removal needs confirmation'}</p></div><div className="doc-unfinished-actions">{doc.status==='reserved' && <><button className="button secondary small-button" disabled={working||Boolean(task)} onClick={()=>checkDocument(doc)}>{actionBusy===`check:${doc.id}`?<LoaderCircle className="spin" size={15}/>:<RefreshCw size={15}/>}Check status</button><label className={`button secondary small-button doc-upload-button ${uploadBlocked?'disabled':''}`}>Choose original file<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Resume ${doc.fileName}`} onChange={event=>chooseFile(event,doc.kind,doc)}/></label></>}<button className="doc-text-button" disabled={working||Boolean(task)} onClick={()=>removeIncomplete(doc)}>{doc.status==='abandoned'?'Retry removal':'Remove unfinished upload'}</button></div></article>)}</section>}
+        <div className="page-heading doc-page-heading">
+          <div><p className="eyebrow">MY DOCUMENTS</p><h1>{selected ? selected.patientLabel : 'My HMR folders'}</h1><p>{selected ? `${selected.title} · ${selected.reference}` : 'Keep each HMR’s documents together in your own private folder.'}</p></div>
+          <div className="heading-actions">
+            {selected && <button className="button secondary" onClick={allFolders}><FolderClosed size={18}/>All folders</button>}
+            <button className="button secondary doc-refresh" onClick={() => refresh().catch(() => {})} disabled={loading || signingOut} aria-label={loading ? 'Refreshing your folders' : 'Refresh your folders'}><RefreshCw size={18} className={loading ? 'spin' : ''}/><span>{loading ? 'Refreshing…' : 'Refresh'}</span></button>
+            {!selected && Boolean(workspace?.hmrs.length) && <button className="button primary" onClick={() => setCreating(true)} disabled={working || signingOut}><Plus size={18}/>New folder</button>}
+          </div>
+        </div>
+        {signingOut ? <div className="doc-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Signing out and clearing this workspace…</p></div> : !workspace ? <div className="panel doc-loading" role="status">{loading ? <><LoaderCircle className="spin" size={28}/><h2>Opening your folders</h2><p>Checking your account and loading your documents.</p></> : <><FolderOpen size={31}/><h2>We couldn't load your folders</h2><p>Check your connection and try again. If your session has ended, sign out and sign back in.</p><button className="button primary" onClick={() => refresh().catch(() => {})}><RefreshCw size={18}/>Try again</button></>}</div> : <>
+          {task && <section className={`doc-transfer ${task.phase === 'attention' ? 'needs-attention' : ''}`} aria-live="polite">
+            <div className="doc-transfer-icon">{task.phase === 'saved' ? <CheckCircle2 size={25}/> : busyPhase(task.phase) ? <LoaderCircle className="spin" size={25}/> : <CloudUpload size={25}/>}</div>
+            <div className="doc-transfer-body"><strong>{task.descriptor.fileName}</strong><p>{labelFor(task.kind)} · {sizeLabel(task.descriptor.sizeBytes)} · {workspace.hmrs.find(hmr => hmr.id === task.hmrId)?.patientLabel || 'HMR folder'}</p><span className="doc-transfer-status">{{reserving:'Preparing your file…',checking:'Checking whether this file is already saved…',uploading:'Uploading your file. Keep this page open…',confirming:'Checking that your file saved…',attention:'Your upload needs another step',saved:'Saved. Updating your file list…'}[task.phase]}</span>
+              {task.error && <p className="doc-transfer-error">{task.error}</p>}
+              {task.phase === 'attention' && <div className="doc-transfer-actions">{!['INVALID_UPLOAD','INVALID_STATE','UPLOAD_EXPIRED'].includes(task.code) && fileRef.current?.taskId === task.id && <button className="button secondary" disabled={working} onClick={() => runUpload(taskRef.current)}>Try saving again</button>}{task.reservation && <button className="button secondary" disabled={working} onClick={() => checkDocument(taskDocument,task)}>Check if saved</button>}<button className="doc-text-button" disabled={working} onClick={() => removeIncomplete(taskDocument?.id ? taskDocument : null, task)}>Discard unfinished upload</button></div>}
+            </div>{task.phase === 'saved' && <button className="icon-button" aria-label="Dismiss saved upload" onClick={() => updateTask(null)}><X size={18}/></button>}
+          </section>}
+          {!selected ? <>
+            {workspace.hmrs.length > 0 && <><details className="doc-quick-help"><summary>How it works<ChevronDown size={18}/></summary><GettingStarted/></details><div className="doc-folder-toolbar"><label className="search-input"><Search size={19}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search your folders" aria-label="Search folders by label, title or reference"/>{search && <button className="clear-search" aria-label="Clear folder search" onClick={() => setSearch('')}><X size={18}/></button>}</label><span>{workspace.hmrs.length} folder{workspace.hmrs.length === 1 ? '' : 's'} <span>·</span> {totalSaved} saved file{totalSaved === 1 ? '' : 's'}</span></div></>}
+            {folders.length ? <section className="doc-folder-grid" aria-label="Your HMR folders">{folders.map(hmr => {
+              const count = workspace.documents.filter(doc => doc.hmrId === hmr.id && doc.status === 'ready').length
+              return <button className="doc-folder-card" key={hmr.id} onClick={() => openFolder(hmr.id)} aria-label={`Open folder for ${hmr.patientLabel}`}><div className="doc-folder-top"><span className="doc-folder-symbol"><FolderOpen size={27}/></span><span>{hmr.reference}</span></div><h2>{hmr.patientLabel}</h2><p>{hmr.title}</p><footer><span><FileText size={16}/>{count ? `${count} saved file${count === 1 ? '' : 's'}` : 'Add your first document'}</span><span className="doc-open-folder">Open folder</span></footer></button>
+            })}</section> : <section className="panel doc-empty">
+              <span className="doc-empty-icon"><FolderOpen size={36}/></span><h2>{search ? 'No matching folders' : 'Create your first HMR folder'}</h2><p>{search ? 'Try the patient label, folder title or HMR reference.' : 'One folder keeps the files for a fictional patient or case in one place.'}</p>
+              {search ? <button className="button secondary" onClick={() => setSearch('')}>Clear search</button> : <><button className="button primary" onClick={() => setCreating(true)} disabled={working}><Plus size={19}/>Create your first folder</button><GettingStarted/><p className="doc-private-note"><LockKeyhole size={15}/>Only your account can access these files.</p></>}
+            </section>}
+          </> : <>
+            <div className="doc-folder-meta"><span><LockKeyhole size={16}/>Private to your account</span><span>Created {dateLabel(selected.createdAt)}</span></div>
+            <section className="panel doc-add-panel" aria-labelledby="doc-add-title">
+              <div className="doc-add-heading"><span className="doc-add-icon"><CloudUpload size={26}/></span><div><h2 id="doc-add-title">Add a document</h2><p>Choose a type, then select a file. We’ll confirm when it’s saved.</p></div></div>
+              <div className="doc-add-controls">
+                <label className="field" htmlFor="doc-upload-kind"><span>1. Document type</span><span className="doc-select-wrap"><select id="doc-upload-kind" value={uploadKind} onChange={event => setUploadKind(event.target.value)} disabled={uploadBlocked} aria-describedby="doc-upload-help"><option value="">Choose a document type</option>{CATEGORIES.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</select><ChevronDown size={18} aria-hidden="true"/></span></label>
+                <div className="doc-file-choice"><span>2. Choose a file</span><label className={`button primary doc-upload-button ${uploadBlocked || !uploadKind ? 'disabled' : ''}`}><Upload size={18}/>{busyPhase(task?.phase) ? 'Saving your file…' : 'Choose file to save'}<input type="file" accept={ACCEPT} disabled={uploadBlocked || !uploadKind} aria-label={uploadCategory ? `Upload ${uploadCategory.singular} to ${selected.patientLabel}` : 'Choose a document type before selecting a file'} aria-describedby="doc-upload-help" onChange={event => chooseFile(event,uploadKind)}/></label></div>
+              </div>
+              <p id="doc-upload-help" className="doc-file-guidance">PDF, Word (.docx), PNG or JPEG · Up to 20 MiB per file.{uploadBlocked && !busyPhase(task?.phase) ? ' Finish or discard the current upload before adding another.' : !uploadKind ? ' Choose a document type to enable file selection.' : ' Your file will stay in this folder.'}</p>
+            </section>
+            <section className="panel doc-files-panel" aria-labelledby="doc-files-title">
+              <div className="section-title"><div><h2 id="doc-files-title">Saved documents <span className="count-pill">{readyDocuments.length}</span></h2><p>Download a file to open it on your device.</p></div></div>
+              {readyDocuments.length > 0 && <div className="doc-files-tools"><label className="search-input"><Search size={19}/><input value={fileSearch} onChange={event => setFileSearch(event.target.value)} placeholder="Search files in this folder" aria-label="Search saved files in this folder"/>{fileSearch && <button className="clear-search" aria-label="Clear file search" onClick={() => setFileSearch('')}><X size={18}/></button>}</label><div className="doc-category-filters" role="group" aria-label="Filter saved files by document type"><button className={categoryFilter === 'all' ? 'selected' : ''} aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All files <span>{readyDocuments.length}</span></button>{CATEGORIES.map(category => { const count = readyDocuments.filter(doc => doc.kind === category.id).length; return <button key={category.id} className={categoryFilter === category.id ? 'selected' : ''} aria-pressed={categoryFilter === category.id} onClick={() => setCategoryFilter(category.id)}>{category.label}<span>{count}</span></button> })}</div></div>}
+              {saved.length ? <div className="doc-file-list">{saved.map(doc => <article className="doc-file-row" key={doc.id}><span className="doc-file-format"><FileText size={22}/><small>{fileType(doc.fileName)}</small></span><div className="doc-file-main"><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)} <span>·</span> {dateLabel(doc.finalizedAt || doc.createdAt)}</p></div><span className="doc-saved"><CheckCircle2 size={16}/>Saved</span><button className="button secondary" disabled={Boolean(actionBusy)} onClick={() => download(doc)} aria-label={`Download ${doc.fileName}`}>{actionBusy === `download:${doc.id}` ? <LoaderCircle size={18} className="spin"/> : <Download size={18}/>} {actionBusy === `download:${doc.id}` ? 'Downloading…' : 'Download file'}</button></article>)}</div> : <div className="empty-state"><FileText size={31}/><h3>{filtersActive ? 'No files match these filters' : 'No files saved yet'}</h3><p>{filtersActive ? 'Try another filename or show every document type.' : unfinished.length > 0 || task ? 'Check the unfinished upload below or its progress message above.' : 'Choose a document type above, then choose a file to save. It will appear here once confirmed.'}</p>{filtersActive && <button className="button secondary" onClick={clearFileFilters}>Clear file filters</button>}</div>}
+            </section>
+            {unfinished.length > 0 && <section className="panel doc-unfinished-panel"><div className="section-title"><div><h2>Uploads to finish <span className="count-pill">{unfinished.length}</span></h2><p>Check if the file saved first. If needed, choose the original file again.</p></div></div>{unfinished.map(doc => {
+              const expired = doc.status === 'reserved' && new Date(doc.expiresAt).getTime() <= Date.now()
+              return <article className="doc-unfinished-row" key={doc.id}><div><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} · {sizeLabel(doc.sizeBytes)}</p><p className="doc-unfinished-explanation">{doc.status === 'reserved' ? expired ? 'The upload window ended. Check if it saved, or discard this attempt and add the file again.' : 'This file is not confirmed as saved yet.' : doc.status === 'rejected' ? 'This file could not be accepted. Discard this attempt before adding it again.' : 'Discarded. Retry cleanup to confirm any uploaded file is removed.'}</p></div><div className="doc-unfinished-actions">{doc.status === 'reserved' && <><button className="button secondary" disabled={working || Boolean(task)} onClick={() => checkDocument(doc)}>{actionBusy === `check:${doc.id}` ? <LoaderCircle className="spin" size={17}/> : <RefreshCw size={17}/>}Check if saved</button>{!expired && <label className={`button secondary doc-upload-button ${uploadBlocked ? 'disabled' : ''}`}><Upload size={17}/>Choose original file<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Resume ${doc.fileName}`} onChange={event => chooseFile(event,doc.kind,doc)}/></label>}</>}<button className="doc-text-button" disabled={working || Boolean(task)} onClick={() => removeIncomplete(doc)}>{doc.status === 'abandoned' ? 'Retry cleanup' : 'Discard unfinished upload'}</button></div></article>
+            })}</section>}
           </>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.5 · Personal document workspace</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.6 · Personal document workspace</span></footer>
       </main>
     </div>
-    {creating && workspace && <FolderDialog busy={actionBusy==='create'} onClose={()=>setCreating(false)} onCreate={createHmr}/>}
+    {creating && workspace && <FolderDialog busy={actionBusy === 'create'} onClose={() => setCreating(false)} onCreate={createHmr}/>}
   </div>
 }
 function UsersIcon() { return <Users size={19}/> }

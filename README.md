@@ -1,6 +1,6 @@
 # Pharmassist — Personal HMR Documents
 
-Build 0.5 gives each signed-in pharmacist a personal HMR file workspace: create folders, upload HMR documents, consent forms, referrals and reports, then download the saved files. PostgreSQL stores the metadata and a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
+Build 0.6 makes account setup and personal HMR documents easier to use. Pharmacists can create folders, upload HMR documents, consent forms, referrals and reports, then download the saved files. PostgreSQL stores the metadata and a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
 
 This remains a **synthetic development environment**. Use invented `TEST` patient labels and synthetic file contents. Opening a personal account does not verify professional credentials or authorize use with identifiable patient records.
 
@@ -23,9 +23,9 @@ The deployment configuration points to Pharmassist Development, project `zhfnbqk
 
 ## Personal pharmacist workspace
 
-1. Sign in with a confirmed email account. New users must confirm their email before signing in.
-2. Open the personal workspace and create an HMR folder with a `TEST` patient label and title.
-3. Choose **HMR documents**, **Consent**, **Referral** or **Report**, then upload a PDF, JPEG, PNG or DOCX file of up to **20 MiB**.
+1. Choose **Sign in** or **Create account**. New users receive a separate email-confirmation screen with options to correct their address or request another link.
+2. Create an HMR folder with a fictional `TEST` patient/case label. The optional title defaults to **Home Medicines Review**.
+3. In **Add a document**, choose **HMR documents**, **Consent forms**, **Referrals** or **Reports**, then choose a PDF, JPEG, PNG or DOCX file of up to **20 MiB**.
 4. The app reserves a unique path, uploads the bytes and asks the database to verify the stored object's ownership, MIME type and size before marking it saved.
 5. Download saved files through the authenticated session. Interrupted uploads remain available for recovery or abandonment and cleanup.
 
@@ -34,6 +34,12 @@ Owners see only their own folders and documents. Opening a personal account crea
 The ChatGPT Site remains **owner-private**. A Supabase account alone does not pass the Site's access gate. Adding other pharmacists requires a separately configured Site audience; this build does not change that audience.
 
 See [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md) for file rules, RPCs and recovery behavior.
+
+## Account help
+
+The account screens provide visible password controls, field-specific validation, confirmation-email guidance and a password-reset request. Recovery requires an Auth-issued recovery session; a URL flag alone cannot open an authorized password change. Email request results do not prove delivery. External recipient delivery and the complete email round trip still require validation with the project's mail configuration.
+
+The expandable account help explains the two sign-ins: ChatGPT opens this private Site, while the Pharmassist account owns its document workspace. Professional registration verification is a separate production milestone.
 
 ## Shared coordination
 
@@ -45,6 +51,7 @@ The connected app has no role-preview selector. It reloads permitted records fro
 
 ## Implementation and verification
 
+- [USABILITY_RELEASE.md](docs/USABILITY_RELEASE.md): Build 0.6 changes, executed checks and email-flow verification limits.
 - [DATABASE.md](docs/DATABASE.md): environment, data models and access boundaries.
 - [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md): Build 0.5 flow and contract.
 - [supabase/migrations/](supabase/migrations/): versioned schema, policies and RPCs.
@@ -61,6 +68,7 @@ Append `?demo=1` for the Build 0.3 browser-local demonstration, including its si
 
 ## Project structure
 
+- `src/AuthScreen.jsx`, `src/auth.css`, `src/auth-flow.js`: account screens, validation, email actions and recovery-session handling.
 - `src/PersonalDocuments.jsx`, `src/documents-api.js`: personal folder/document interface and RPC/Storage adapter.
 - `src/ConnectedApp.jsx`, `src/connected.css`: authenticated shell and shared coordination.
 - `src/api.js`, `src/supabase.js`: shared workflow adapter and public Supabase client.
