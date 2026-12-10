@@ -7,3 +7,4 @@ dist/
 .wrangler/
 supabase/.temp/
 supabase/.branches/
+public/pdfjs-assets/

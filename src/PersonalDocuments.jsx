@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudUpload, Download, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudUpload, Download, Eye, FileCheck2, FileText, FolderClosed, FolderOpen, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, RefreshCw, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
 import { supabase } from './supabase'
 import { attachmentFilename, completeDocumentUpload, createDocumentsApi, describeDocumentFile, documentAccessRevoked, DocumentsError } from './documents-api'
 import DocumentScanner from './DocumentScanner'
+import { canPreviewDocument, documentReviewVersion, folderWorkflow, isDocumentReviewed } from './folder-workflow'
 import './documents.css'
 
+const DocumentViewer = lazy(() => import('./DocumentViewer'))
 const realApi = createDocumentsApi(supabase)
 const ACCEPT = '.pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg'
 const CATEGORIES = [
@@ -24,6 +26,26 @@ const reservationFor = doc => ({ documentId: doc.id, bucket: doc.bucket, path: d
 const descriptorFor = doc => ({ fileName: doc.fileName, mimeType: doc.mimeType, sizeBytes: doc.sizeBytes })
 
 function Brand() { return <div className="brand connected-brand"><span className="brand-mark"><Plus size={26} strokeWidth={3}/><span/></span><span>pharmassist<span className="brand-sub">CONNECTED CARE</span></span></div> }
+
+function ViewerLoadState({ onClose, failed = false, returnFocusElement }) {
+  const button = useRef(null), close = useRef(onClose); close.current = onClose
+  useEffect(() => {
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'; button.current?.focus()
+    const keyboard = event => {
+      if (event.key === 'Escape') { event.preventDefault(); close.current() }
+      if (event.key === 'Tab') { event.preventDefault(); button.current?.focus() }
+    }
+    document.addEventListener('keydown', keyboard)
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); if (returnFocusElement?.isConnected && !returnFocusElement.disabled) returnFocusElement.focus() }
+  }, [])
+  return <div className="modal-backdrop"><section className="modal doc-viewer-loading" role="dialog" aria-modal="true" aria-labelledby="doc-viewer-loading-title"><div className="doc-loading">{failed ? <FileText size={30}/> : <LoaderCircle size={30} className="spin"/>}<h2 id="doc-viewer-loading-title">{failed ? 'The viewer could not open' : 'Opening your document'}</h2><p>{failed ? 'Try again, or download the file to open it on your device.' : 'Loading the viewer. Your file stays private to your account.'}</p><button ref={button} className="button secondary" onClick={onClose}>Close</button></div></section></div>
+}
+class ViewerBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? <ViewerLoadState failed onClose={this.props.onClose} returnFocusElement={this.props.returnFocusElement}/> : this.props.children }
+}
 
 function GettingStarted() {
   return <ol className="doc-start-steps" aria-label="How to use your document workspace">
@@ -80,7 +102,7 @@ function FolderDialog({ busy, onClose, onCreate }) {
           {error && <div className="error-banner" id="doc-folder-error" role="alert">{error}</div>}
           <label className="field" htmlFor="doc-patient-label"><span>Fictional patient or case label <b>Required</b></span><input id="doc-patient-label" value={patientLabel} onChange={event => setPatientLabel(event.target.value)} maxLength={120} required disabled={busy} placeholder="TEST Alex Example" aria-invalid={invalidField === 'patientLabel' || undefined} aria-describedby={invalidField === 'patientLabel' ? 'doc-label-help doc-folder-error' : 'doc-label-help'}/><small id="doc-label-help">Keep TEST at the start. Use a sample name or case number, never a real patient's details.</small></label>
           <details className="doc-optional-title" ref={titleOptions}><summary><span>Folder title <small>Optional</small><strong>{title.trim() || 'Home Medicines Review'}</strong></span><ChevronDown size={18}/></summary><label className="field" htmlFor="doc-folder-name"><span>Custom title</span><input id="doc-folder-name" value={title} onChange={event => setTitle(event.target.value)} maxLength={160} disabled={busy} placeholder="Home Medicines Review" aria-invalid={invalidField === 'title' || undefined} aria-describedby={invalidField === 'title' ? 'doc-title-help doc-folder-error' : 'doc-title-help'}/><small id="doc-title-help">Leave blank to use Home Medicines Review.</small></label></details>
-          <p className="doc-folder-next"><Upload size={18}/><span>Next, choose a document type and a file to save. This folder stays private to your account.</span></p>
+          <p className="doc-folder-next"><Upload size={18}/><span>Next, upload or scan a document. This folder stays private to your account.</span></p>
         </div>
         <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? <LoaderCircle size={17} className="spin"/> : <FolderOpen size={17}/>} {busy ? 'Creating folder…' : 'Create folder'}</button></footer>
       </form>
@@ -94,9 +116,10 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
   const [workspace, setWorkspace] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('')
   const [notice, setNotice] = useState(null), [search, setSearch] = useState(''), [selectedId, setSelectedId] = useState(null), [categoryFilter, setCategoryFilter] = useState('all'), [fileSearch, setFileSearch] = useState(''), [uploadKind, setUploadKind] = useState('')
   const [creating, setCreating] = useState(false), [actionBusy, setActionBusy] = useState(''), [task, setTask] = useState(null), [mobileOpen, setMobileOpen] = useState(false), [signingOut, setSigningOut] = useState(false)
-  const [cleanedIds, setCleanedIds] = useState(() => new Set()), [scanner, setScanner] = useState(null)
+  const [cleanedIds, setCleanedIds] = useState(() => new Set()), [scanner, setScanner] = useState(null), [viewer, setViewer] = useState(null)
   const scannerRef = useRef(null), scannerTriggerRef = useRef(null), scannerReturnRef = useRef(null), transferRef = useRef(null), selectionRef = useRef({ hmrId: selectedId, kind: uploadKind })
   selectionRef.current = { hmrId: selectedId, kind: uploadKind }
+  const viewerRef = useRef(null), viewerTriggerRef = useRef(null), contextualUploads = useRef(new WeakMap())
   const sidebarRef = useRef(null)
   const life = useRef({ active: false, generation: 0 }), currentUser = useRef(userId), readSequence = useRef(0), opened = useRef(null)
   const taskRef = useRef(null), fileRef = useRef(null), actionLock = useRef(null), snapshotRef = useRef(null), urls = useRef(new Set()), timers = useRef(new Set())
@@ -109,7 +132,8 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     if (scannerRef.current) scannerReturnRef.current = { token: scannerRef.current, element: scannerTriggerRef.current }
     scannerRef.current = null; setScanner(null)
   }
-  const clearFiles = () => { taskRef.current = null; fileRef.current = null; setTask(null); closeScanner(); releaseUrls() }
+  const closeViewer = () => { viewerRef.current = null; setViewer(null) }
+  const clearFiles = () => { taskRef.current = null; fileRef.current = null; setTask(null); closeScanner(); closeViewer(); releaseUrls() }
 
   const refresh = useCallback(async () => {
     const token = { userId, generation: life.current.generation }, sequence = ++readSequence.current
@@ -123,6 +147,10 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
       const next = await api.workspace(userId)
       if (!current()) return null
       snapshotRef.current = next; setWorkspace(next)
+      if (viewerRef.current && !next.documents.some(doc => doc.id === viewerRef.current.documentId && doc.hmrId === viewerRef.current.hmrId && doc.status === 'ready')) {
+        viewerRef.current = null; setViewer(null)
+        setNotice({ kind: 'warning', text: 'This file is no longer available. The viewer was closed.' })
+      }
       if (scannerRef.current && !next.hmrs.some(hmr => hmr.id === scannerRef.current.hmrId)) {
         scannerRef.current = null; setScanner(null)
         setNotice({ kind: 'warning', text: 'This folder is no longer available. The scan was closed without uploading it.' })
@@ -133,7 +161,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     } catch (err) {
       if (current()) {
         opened.current = null
-        if (documentAccessRevoked(err) || err.code === 'INVALID_RESPONSE') { scannerRef.current = null; setScanner(null); snapshotRef.current = null; setWorkspace(null); taskRef.current = null; fileRef.current = null; setTask(null); urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
+        if (documentAccessRevoked(err) || err.code === 'INVALID_RESPONSE') { viewerRef.current = null; setViewer(null); scannerRef.current = null; setScanner(null); snapshotRef.current = null; setWorkspace(null); taskRef.current = null; fileRef.current = null; setTask(null); urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
         setError(messageOf(err))
       }
       throw err
@@ -142,10 +170,10 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
 
   useEffect(() => {
     life.current.active = true; life.current.generation += 1
-    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false); setScanner(null); scannerRef.current = null; scannerReturnRef.current = null; scannerTriggerRef.current = null
+    setWorkspace(null); snapshotRef.current = null; setSearch(''); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false); setNotice(null); setError(''); setCreating(false); setActionBusy(''); setTask(null); setCleanedIds(new Set()); setSigningOut(false); setScanner(null); scannerRef.current = null; scannerReturnRef.current = null; scannerTriggerRef.current = null; setViewer(null); viewerRef.current = null; viewerTriggerRef.current = null; contextualUploads.current = new WeakMap()
     opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null
     refresh().catch(() => {})
-    return () => { scannerRef.current = null; life.current.active = false; life.current.generation += 1; readSequence.current += 1; opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null; urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
+    return () => { viewerRef.current = null; scannerRef.current = null; life.current.active = false; life.current.generation += 1; readSequence.current += 1; opened.current = null; taskRef.current = null; fileRef.current = null; actionLock.current = null; urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear() }
   }, [userId, refresh])
   useEffect(() => {
     const focus = () => { if (document.visibilityState === 'visible' && life.current.active && !signingOut) refresh().catch(() => {}) }
@@ -201,7 +229,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
       const result = await api.createHmr(payload, requestId)
       if (!isCurrent(token)) return
       setCreating(false); setSelectedId(result.hmrId); setSearch(''); setCategoryFilter('all'); setFileSearch(''); setUploadKind('')
-      await reloadAfterSave('Folder created. Choose a document type below to add your first file.', token)
+      await reloadAfterSave('Folder created. Add the referral first, or choose another document type.', token)
     } catch (err) { if (isCurrent(token)) reportError(err); throw err }
     finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
   }
@@ -247,17 +275,23 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     runUpload(next)
     return true
   }
-  function chooseFile(event, kind, existing = null) {
-    const file = event.target.files?.[0]; event.target.value = ''
+  function rememberUploadTarget(event, context) { contextualUploads.current.set(event.currentTarget, Object.freeze({ ...context })) }
+  function chooseFile(event, kind, existing = null, context = null) {
+    const input = event.currentTarget, file = input.files?.[0]
+    const destination = contextualUploads.current.get(input) || context
+    contextualUploads.current.delete(input); input.value = ''
     if (!file) return
-    try { beginFileUpload(file, kind, existing) } catch (err) { reportError(err) }
+    try { beginFileUpload(file, destination?.kind || kind, existing, destination) } catch (err) { reportError(err) }
   }
-  function openScanner(event) {
-    if (scannerRef.current || actionLock.current || (taskRef.current && taskRef.current.phase !== 'saved')) return
-    const folder = snapshotRef.current?.hmrs.find(hmr => hmr.id === selectedId)
-    const category = CATEGORIES.find(item => item.id === uploadKind), token = stamp()
+  function openScanner(event, target = null) {
+    if (scannerRef.current || viewerRef.current || actionLock.current || (taskRef.current && taskRef.current.phase !== 'saved')) return
+    const targetFolder = target?.hmrId || selectedId, targetKind = target?.kind || uploadKind
+    if (selectionRef.current.hmrId !== targetFolder) return
+    const folder = snapshotRef.current?.hmrs.find(hmr => hmr.id === targetFolder)
+    const category = CATEGORIES.find(item => item.id === targetKind), token = stamp()
     if (!folder || !category || !isCurrent(token) || snapshotRef.current.account.userId !== userId) return
     const next = Object.freeze({ ...token, id: crypto.randomUUID(), hmrId: folder.id, kind: category.id, patientLabel: folder.patientLabel, categoryLabel: category.label })
+    selectionRef.current = { hmrId: folder.id, kind: category.id }; setUploadKind(category.id)
     scannerTriggerRef.current = event.currentTarget; scannerReturnRef.current = null
     scannerRef.current = next; setScanner(next); setNotice(null)
   }
@@ -275,6 +309,74 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     if (accepted) closeScanner()
     return accepted
   }
+  function openDocument(document, event) {
+    if (!canPreviewDocument(document)) { download(document); return }
+    if (scannerRef.current || actionLock.current) return
+    const token = stamp(), current = snapshotRef.current?.documents.find(item => item.id === document.id && item.hmrId === document.hmrId && item.status === 'ready')
+    if (!current || !isCurrent(token) || snapshotRef.current.account.userId !== userId) return
+    const next = Object.freeze({ ...token, id: crypto.randomUUID(), documentId: current.id, hmrId: current.hmrId })
+    viewerTriggerRef.current = event?.currentTarget || null; viewerRef.current = next; setViewer(next)
+  }
+  const loadViewerBlob = useCallback(async (document, { signal } = {}) => {
+    const target = viewerRef.current
+    const active = () => target && !signal?.aborted && life.current.active && currentUser.current === target.userId
+      && life.current.generation === target.generation && viewerRef.current?.id === target.id
+    const currentDocument = () => snapshotRef.current?.account.userId === target?.userId
+      ? snapshotRef.current.documents.find(item => item.id === target.documentId && item.hmrId === target.hmrId && item.status === 'ready') : null
+    if (!active() || document.id !== target.documentId) throw new DocumentsError('The viewer is no longer active.', { code: 'ABORTED' })
+    const current = currentDocument()
+    if (!current || current.path !== document.path || current.mimeType !== document.mimeType) throw new DocumentsError('The file changed. Close the viewer and open it again.', { code: 'INVALID_STATE' })
+    try {
+      const blob = await api.download(current, { signal })
+      if (!active() || !currentDocument()) throw new DocumentsError('The viewer is no longer active.', { code: 'ABORTED' })
+      return blob
+    } catch (err) {
+      if (active() && documentAccessRevoked(err)) {
+        viewerRef.current = null; setViewer(null); scannerRef.current = null; setScanner(null)
+        snapshotRef.current = null; setWorkspace(null); taskRef.current = null; fileRef.current = null; setTask(null); opened.current = null
+        urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear(); timers.current.forEach(timer => clearTimeout(timer)); timers.current.clear()
+        setNotice({ kind: 'error', text: messageOf(err) })
+      }
+      throw err
+    }
+  }, [api, userId])
+  async function changeDocumentReview(document, reviewed) {
+    if (actionLock.current) throw new DocumentsError('Another action is still running. Please wait.', { code: 'BUSY' })
+    const token = stamp(), expectedVersion = documentReviewVersion(document), lock = Symbol('document-review')
+    const current = snapshotRef.current?.documents.find(item => item.id === document.id && item.hmrId === document.hmrId && item.status === 'ready')
+    if (!isCurrent(token) || !current || snapshotRef.current.account.userId !== token.userId) {
+      const unavailable = new DocumentsError('This file is no longer available in your account.', { code: 'NOT_FOUND' })
+      if (isCurrent(token)) reportError(unavailable)
+      throw unavailable
+    }
+    actionLock.current = lock; setActionBusy(`review:${document.id}`); setNotice(null)
+    try {
+      const result = await api.setDocumentReviewed({ documentId: document.id, reviewed, expectedVersion })
+      if (!isCurrent(token)) return
+      try {
+        const latest = await refresh()
+        if (isCurrent(token)) setNotice({ kind: latest ? 'success' : 'warning', text: latest ? 'Review change saved. The checklist shows the latest file status.' : 'Review change saved, but the latest checklist has not loaded. Refresh before changing it again.' })
+      } catch (refreshError) {
+        if (isCurrent(token)) setNotice({ kind: 'warning', text: 'Review change saved, but the latest checklist could not load. Refresh to check the saved status.' })
+      }
+      return result
+    } catch (err) {
+      if (!isCurrent(token)) return
+      if (documentAccessRevoked(err)) { reportError(err); throw err }
+      if (err.outcomeUnknown || err.code === 'VERSION_CONFLICT') {
+        let reloaded = false
+        try { reloaded = Boolean(await refresh()) } catch {}
+        if (!isCurrent(token)) return
+        const text = err.code === 'VERSION_CONFLICT'
+          ? `The file’s review status changed.${reloaded ? ' The latest status is shown; check it before trying again.' : ' Refresh the folder before trying again.'}`
+          : `The review change could not be confirmed.${reloaded ? ' The latest saved status is shown in the checklist.' : ' Refresh to check the saved status before trying again.'}`
+        setNotice({ kind: 'warning', text })
+        throw new DocumentsError(text, { code: err.code, outcomeUnknown: Boolean(err.outcomeUnknown) })
+      }
+      reportError(err); throw err
+    } finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
+  }
+
   async function checkDocument(document, currentTask = null) {
     if (actionLock.current || (taskRef.current && busyPhase(taskRef.current.phase))) return
     const token = stamp(), lock = Symbol('check-upload')
@@ -324,7 +426,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
     } catch (err) { if (isCurrent(token)) { reportError(err); try { await refresh() } catch {} } }
     finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
   }
-  async function download(document) {
+  async function download(document, { propagate = false } = {}) {
     if (actionLock.current) return
     const token = stamp(), lock = Symbol('download')
     actionLock.current = lock; setActionBusy(`download:${document.id}`); setNotice(null)
@@ -338,7 +440,7 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
       const timer = setTimeout(() => { URL.revokeObjectURL(url); urls.current.delete(url); timers.current.delete(timer) }, 60000)
       timers.current.add(timer)
       setNotice({ kind: 'success', text: `Download started for ${document.fileName}.` })
-    } catch (err) { if (isCurrent(token)) reportError(err) }
+    } catch (err) { if (isCurrent(token)) reportError(err); if (propagate) throw err }
     finally { if (actionLock.current === lock) { actionLock.current = null; if (isCurrent(token)) setActionBusy('') } }
   }
   function documentGlobal() { return window.document }
@@ -355,19 +457,29 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
   const folders = useMemo(() => (workspace?.hmrs || []).filter(hmr => `${hmr.patientLabel} ${hmr.title} ${hmr.reference}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), [workspace, search])
   const selected = workspace?.hmrs.find(hmr => hmr.id === selectedId)
   const selectedDocuments = workspace?.documents.filter(doc => doc.hmrId === selectedId) || []
-  const readyDocuments = selectedDocuments.filter(doc => doc.status === 'ready')
+  const checklist = folderWorkflow(workspace?.documents || [], selectedId)
+  const readyDocuments = checklist.readyDocuments
   const saved = readyDocuments.filter(doc => (categoryFilter === 'all' || doc.kind === categoryFilter) && `${doc.fileName} ${labelFor(doc.kind)}`.toLowerCase().includes(fileSearch.trim().toLowerCase()))
   const unfinished = selectedDocuments.filter(doc => doc.status !== 'ready' && !cleanedIds.has(doc.id) && doc.id !== task?.reservation?.documentId)
   const working = Boolean(actionBusy) || busyPhase(task?.phase)
-  const uploadBlocked = working || Boolean(scanner) || Boolean(task && task.phase !== 'saved')
+  const uploadBlocked = working || Boolean(scanner) || Boolean(viewer) || Boolean(task && task.phase !== 'saved')
   const name = workspace?.account.displayName || session.user.user_metadata?.display_name || session.user.email || 'Your account'
   const totalSaved = workspace?.documents.filter(doc => doc.status === 'ready').length || 0
   const taskDocument = task ? { id: task.reservation?.documentId, ...task.descriptor, hmrId: task.hmrId, kind: task.kind, ...task.reservation, status: 'reserved' } : null
   const uploadCategory = CATEGORIES.find(category => category.id === uploadKind)
+  const viewedDocument = viewer ? workspace?.documents.find(doc => doc.id === viewer.documentId && doc.hmrId === viewer.hmrId && doc.status === 'ready') : null
   const filtersActive = Boolean(fileSearch.trim()) || categoryFilter !== 'all'
-  function allFolders() { setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false) }
-  function openFolder(id) { setSelectedId(id); setCategoryFilter('all'); setFileSearch(''); setUploadKind('') }
+  function allFolders() { closeViewer(); setSelectedId(null); setCategoryFilter('all'); setFileSearch(''); setUploadKind(''); setMobileOpen(false) }
+  function openFolder(id) { closeViewer(); setSelectedId(id); setCategoryFilter('all'); setFileSearch(''); setUploadKind('') }
   function clearFileFilters() { setFileSearch(''); setCategoryFilter('all') }
+  function contextUpload(kind, primary = false) {
+    const context = Object.freeze({ ...stamp(), hmrId: selected.id, kind })
+    const category = CATEGORIES.find(item => item.id === kind)
+    return <label className={`button ${primary ? 'primary' : 'secondary'} doc-upload-button ${uploadBlocked ? 'disabled' : ''}`}><Upload size={17}/>Upload<input type="file" accept={ACCEPT} disabled={uploadBlocked} aria-label={`Upload ${category.singular} to ${selected.patientLabel}`} onClick={event => rememberUploadTarget(event, context)} onChange={event => chooseFile(event, kind, null, context)}/></label>
+  }
+  function viewButton(document, primary = false) {
+    return <button className={`button ${primary ? 'primary' : 'secondary'}`} disabled={working || Boolean(scanner)} onClick={event => openDocument(document, event)} aria-label={`${canPreviewDocument(document) ? 'View' : 'Download'} ${document.fileName}`}>{canPreviewDocument(document) ? <Eye size={17}/> : <Download size={17}/>} {canPreviewDocument(document) ? 'View file' : 'Download file'}</button>
+  }
   return <div className="app-shell connected-app personal-documents">
     {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} aria-hidden="true"/>}
     <aside ref={sidebarRef} id="personal-navigation" className={`sidebar ${mobileOpen ? 'open' : ''}`} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} aria-label="Workspace navigation">
@@ -411,18 +523,32 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
             </section>}
           </> : <>
             <div className="doc-folder-meta"><span><LockKeyhole size={16}/>Private to your account</span><span>Created {dateLabel(selected.createdAt)}</span></div>
+            <div className="doc-folder-workflow">
+              <section className={`panel doc-next-action ${checklist.nextAction.type === 'reviewed' ? 'files-reviewed' : ''}`} aria-labelledby="doc-next-title">
+                <p className="eyebrow">NEXT ACTION</p><h2 id="doc-next-title">{checklist.nextAction.title}</h2><p>{checklist.nextAction.description}</p>
+                {checklist.nextAction.type === 'add' && <div className="doc-next-controls">{contextUpload(checklist.nextAction.kind, true)}<button className="button secondary" disabled={uploadBlocked} onClick={event => openScanner(event, { hmrId: selected.id, kind: checklist.nextAction.kind })}><Camera size={17}/>Scan document</button></div>}
+                {checklist.nextAction.type === 'review' && <><p className="doc-next-file">{checklist.nextAction.document.fileName}</p><div className="doc-next-controls">{viewButton(checklist.nextAction.document, true)}</div>{!canPreviewDocument(checklist.nextAction.document) && <p className="doc-next-hint">Download this Word file to read it, then use Mark as reviewed in the file list.</p>}</>}
+                {checklist.nextAction.type === 'reviewed' && <p className="doc-next-reviewed"><CheckCircle2 size={19}/>{checklist.reviewedCount} uploaded file{checklist.reviewedCount === 1 ? '' : 's'} marked reviewed</p>}
+                <p className="doc-next-boundary">This checklist tracks files and manual review. It does not confirm consent validity or clinical completion.</p>
+              </section>
+              <section className="panel doc-checklist" aria-labelledby="doc-checklist-title"><div className="section-title"><div><h2 id="doc-checklist-title">File checklist</h2><p>Uploaded and Reviewed are separate steps.</p></div></div><ol>{checklist.categories.map(category => <li className="doc-checklist-row" key={category.id}><div className="doc-checklist-copy"><strong>{category.label}{category.optional && <span className="doc-optional-badge">Optional</span>}</strong><p>{category.count ? `${category.count} uploaded · ${category.reviewedCount} reviewed` : category.optional ? 'Add supporting files if you need them.' : 'No saved file in this category yet.'}</p></div><span className={`doc-checklist-status ${category.status}`}>{category.statusLabel}</span><div className="doc-checklist-actions">{category.primaryDocument ? viewButton(category.primaryDocument) : <>{contextUpload(category.id)}<button className="button secondary" disabled={uploadBlocked} onClick={event => openScanner(event, { hmrId: selected.id, kind: category.id })} aria-label={`Scan ${category.singular} for ${selected.patientLabel}`}><Camera size={17}/>Scan</button></>}</div></li>)}</ol></section>
+            </div>
             <section className="panel doc-add-panel" aria-labelledby="doc-add-title">
               <div className="doc-add-heading"><span className="doc-add-icon"><CloudUpload size={26}/></span><div><h2 id="doc-add-title">Add a document</h2><p>Choose a type, then upload a file or scan paper pages. We’ll confirm when it’s saved.</p></div></div>
               <div className="doc-add-controls">
                 <label className="field" htmlFor="doc-upload-kind"><span>1. Document type</span><span className="doc-select-wrap"><select id="doc-upload-kind" value={uploadKind} onChange={event => setUploadKind(event.target.value)} disabled={uploadBlocked} aria-describedby="doc-upload-help"><option value="">Choose a document type</option>{CATEGORIES.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</select><ChevronDown size={18} aria-hidden="true"/></span></label>
-                <div className="doc-file-choice"><span>2. Add your document</span><div className="doc-file-options"><label className={`button primary doc-upload-button ${uploadBlocked || !uploadKind ? 'disabled' : ''}`}><Upload size={18}/>{busyPhase(task?.phase) ? 'Saving your file…' : 'Choose file to save'}<input type="file" accept={ACCEPT} disabled={uploadBlocked || !uploadKind} aria-label={uploadCategory ? `Upload ${uploadCategory.singular} to ${selected.patientLabel}` : 'Choose a document type before selecting a file'} aria-describedby="doc-upload-help" onChange={event => chooseFile(event,uploadKind)}/></label><button type="button" className="button secondary doc-scan-button" disabled={uploadBlocked || !uploadKind} onClick={openScanner}><Camera size={18}/>Scan document</button></div></div>
+                <div className="doc-file-choice"><span>2. Add your document</span><div className="doc-file-options"><label className={`button primary doc-upload-button ${uploadBlocked || !uploadKind ? 'disabled' : ''}`}><Upload size={18}/>{busyPhase(task?.phase) ? 'Saving your file…' : 'Choose file to save'}<input type="file" accept={ACCEPT} disabled={uploadBlocked || !uploadKind} aria-label={uploadCategory ? `Upload ${uploadCategory.singular} to ${selected.patientLabel}` : 'Choose a document type before selecting a file'} aria-describedby="doc-upload-help" onClick={event => rememberUploadTarget(event, { ...stamp(), hmrId: selected.id, kind: uploadKind })} onChange={event => chooseFile(event,uploadKind, null, { ...stamp(), hmrId: selected.id, kind: uploadKind })}/></label><button type="button" className="button secondary doc-scan-button" disabled={uploadBlocked || !uploadKind} onClick={openScanner}><Camera size={18}/>Scan document</button></div></div>
               </div>
-              <p id="doc-upload-help" className="doc-file-guidance">PDF, Word (.docx), PNG or JPEG · Up to 20 MiB per file.{scanner ? ' Finish or close the current scan before adding another document.' : uploadBlocked && !busyPhase(task?.phase) ? ' Finish or discard the current upload before adding another.' : !uploadKind ? ' Choose a document type to enable file selection.' : ' Your file will stay in this folder.'}</p>
+              <p id="doc-upload-help" className="doc-file-guidance">PDF, Word (.docx), PNG or JPEG · Up to 20 MiB per file.{scanner ? ' Finish or close the current scan before adding another document.' : viewer ? ' Close the document viewer before adding another file.' : uploadBlocked && !busyPhase(task?.phase) ? ' Finish or discard the current upload before adding another.' : !uploadKind ? ' Choose a document type to enable file selection.' : ' Your file will stay in this folder.'}</p>
             </section>
             <section className="panel doc-files-panel" aria-labelledby="doc-files-title">
-              <div className="section-title"><div><h2 id="doc-files-title">Saved documents <span className="count-pill">{readyDocuments.length}</span></h2><p>Download a file to open it on your device.</p></div></div>
+              <div className="section-title"><div><h2 id="doc-files-title">Saved documents <span className="count-pill">{readyDocuments.length}</span></h2><p>View PDFs and images here. Download Word files to open them on your device.</p></div></div>
               {readyDocuments.length > 0 && <div className="doc-files-tools"><label className="search-input"><Search size={19}/><input value={fileSearch} onChange={event => setFileSearch(event.target.value)} placeholder="Search files in this folder" aria-label="Search saved files in this folder"/>{fileSearch && <button className="clear-search" aria-label="Clear file search" onClick={() => setFileSearch('')}><X size={18}/></button>}</label><div className="doc-category-filters" role="group" aria-label="Filter saved files by document type"><button className={categoryFilter === 'all' ? 'selected' : ''} aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All files <span>{readyDocuments.length}</span></button>{CATEGORIES.map(category => { const count = readyDocuments.filter(doc => doc.kind === category.id).length; return <button key={category.id} className={categoryFilter === category.id ? 'selected' : ''} aria-pressed={categoryFilter === category.id} onClick={() => setCategoryFilter(category.id)}>{category.label}<span>{count}</span></button> })}</div></div>}
-              {saved.length ? <div className="doc-file-list">{saved.map(doc => <article className="doc-file-row" key={doc.id}><span className="doc-file-format"><FileText size={22}/><small>{fileType(doc.fileName)}</small></span><div className="doc-file-main"><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)} <span>·</span> {dateLabel(doc.finalizedAt || doc.createdAt)}</p></div><span className="doc-saved"><CheckCircle2 size={16}/>Saved</span><button className="button secondary" disabled={Boolean(actionBusy)} onClick={() => download(doc)} aria-label={`Download ${doc.fileName}`}>{actionBusy === `download:${doc.id}` ? <LoaderCircle size={18} className="spin"/> : <Download size={18}/>} {actionBusy === `download:${doc.id}` ? 'Downloading…' : 'Download file'}</button></article>)}</div> : <div className="empty-state"><FileText size={31}/><h3>{filtersActive ? 'No files match these filters' : 'No files saved yet'}</h3><p>{filtersActive ? 'Try another filename or show every document type.' : unfinished.length > 0 || task ? 'Check the unfinished upload below or its progress message above.' : 'Choose a document type above, then choose a file to save. It will appear here once confirmed.'}</p>{filtersActive && <button className="button secondary" onClick={clearFileFilters}>Clear file filters</button>}</div>}
+              {saved.length ? <div className="doc-file-list">{saved.map(doc => <article className="doc-file-row" key={doc.id}>
+                <span className="doc-file-format"><FileText size={22}/><small>{fileType(doc.fileName)}</small></span>
+                <div className="doc-file-main"><strong>{doc.fileName}</strong><p>{labelFor(doc.kind)} <span>·</span> {sizeLabel(doc.sizeBytes)}</p><p>Uploaded {dateLabel(doc.finalizedAt || doc.createdAt)}</p><span className={`doc-review-state ${isDocumentReviewed(doc) ? 'reviewed' : ''}`}>{isDocumentReviewed(doc) ? <CheckCircle2 size={16}/> : <FileCheck2 size={16}/>} {isDocumentReviewed(doc) ? `Reviewed ${dateLabel(doc.reviewedAt)}` : 'Not reviewed'}</span></div>
+                <div className="doc-file-actions">{viewButton(doc)}{canPreviewDocument(doc) && <button className="button secondary" disabled={Boolean(actionBusy)} onClick={() => download(doc)} aria-label={`Download ${doc.fileName}`}>{actionBusy === `download:${doc.id}` ? <LoaderCircle size={17} className="spin"/> : <Download size={17}/>}Download</button>}<button className="button doc-review-button" disabled={Boolean(actionBusy)} onClick={() => changeDocumentReview(doc, !isDocumentReviewed(doc)).catch(() => {})} aria-label={`${isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}: ${doc.fileName}`}>{actionBusy === `review:${doc.id}` && <LoaderCircle size={17} className="spin"/>}{actionBusy === `review:${doc.id}` ? 'Saving review…' : isDocumentReviewed(doc) ? 'Mark as not reviewed' : 'Mark as reviewed'}</button></div>
+              </article>)}</div> : <div className="empty-state"><FileText size={31}/><h3>{filtersActive ? 'No files match these filters' : 'No files saved yet'}</h3><p>{filtersActive ? 'Try another filename or show every document type.' : unfinished.length > 0 || task ? 'Check the unfinished upload below or its progress message above.' : 'Use the next action above, or choose a document type and add a file. It will appear here once confirmed.'}</p>{filtersActive && <button className="button secondary" onClick={clearFileFilters}>Clear file filters</button>}</div>}
             </section>
             {unfinished.length > 0 && <section className="panel doc-unfinished-panel"><div className="section-title"><div><h2>Uploads to finish <span className="count-pill">{unfinished.length}</span></h2><p>Check if the file saved first. If needed, choose the original file again.</p></div></div>{unfinished.map(doc => {
               const expired = doc.status === 'reserved' && new Date(doc.expiresAt).getTime() <= Date.now()
@@ -430,9 +556,10 @@ export default function PersonalDocuments({ session, onSignOut, onOpenShared, ap
             })}</section>}
           </>}
         </>}
-        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.7.0 · Personal document workspace</span></footer>
+        <footer className="main-footer"><span>Pharmassist <span className="footer-divider">/</span> Your HMR documents, organized.</span><span>Build 0.8.0 · HMR file workspace</span></footer>
       </main>
     </div>
+    {viewer && viewer.userId === userId && viewedDocument && <ViewerBoundary key={`${userId}:${viewer.documentId}:${viewer.id}`} onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}><Suspense fallback={<ViewerLoadState onClose={closeViewer} returnFocusElement={viewerTriggerRef.current}/>}><DocumentViewer document={viewedDocument} identityKey={userId} loadBlob={loadViewerBlob} onClose={closeViewer} onDownload={doc => download(doc, { propagate: true })} onReviewChange={changeDocumentReview} reviewBusy={Boolean(actionBusy)} reviewed={isDocumentReviewed(viewedDocument)} returnFocusElement={viewerTriggerRef.current}/></Suspense></ViewerBoundary>}
     {scanner && scanner.userId === userId && workspace && <DocumentScanner key={scanner.id} destination={scanner} returnFocusElement={scannerTriggerRef.current} onSave={(file, options) => saveScan(file, scanner, options)} onClose={closeScanner}/>}
     {creating && workspace && <FolderDialog busy={actionBusy === 'create'} onClose={() => setCreating(false)} onCreate={createHmr}/>}
   </div>

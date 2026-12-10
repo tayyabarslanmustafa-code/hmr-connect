@@ -168,3 +168,57 @@ test('file-byte cleanup is a separate authenticated operation after confirmed ab
   assert.equal(await api.cleanup(value), true)
   assert.deepEqual(calls, [{ bucket: value.bucket, paths: [value.path] }])
 })
+
+test('document review sends only the document, explicit choice and expected version', async () => {
+  const calls = [], result = { documentId: 'document-a', reviewedAt: '2026-12-10T04:00:00Z', reviewVersion: 1 }
+  const api = createDocumentsApi({ rpc: async (...args) => { calls.push(args); return { data: result, status: 200 } } })
+  assert.equal(await api.setDocumentReviewed({ documentId: 'document-a', reviewed: true, expectedVersion: 0, ownerId: 'user-b', reviewedAt: '2000-01-01T00:00:00Z' }), result)
+  assert.deepEqual(calls, [['pharmassist_set_personal_document_review', { document_id: 'document-a', reviewed: true, expected_version: 0 }]])
+})
+
+test('review confirmation accepts a new state or the server-confirmed idempotent state', async () => {
+  for (const [reviewed, expectedVersion, reviewVersion] of [[true, 0, 1], [true, 1, 1], [false, 1, 2], [false, 2, 2], [false, 0, 0]]) {
+    const result = { documentId: 'document-a', reviewedAt: reviewed ? '2026-12-10T04:00:00Z' : null, reviewVersion }
+    const api = createDocumentsApi({ rpc: async () => ({ data: result, status: 200 }) })
+    assert.equal(await api.setDocumentReviewed({ documentId: 'document-a', reviewed, expectedVersion }), result)
+  }
+})
+
+test('invalid review requests cannot send a mutation', async () => {
+  const api = createDocumentsApi({ rpc: async () => assert.fail('invalid review request must not reach the server') })
+  const valid = { documentId: 'document-a', reviewed: true, expectedVersion: 0 }
+  for (const override of [{ documentId: '' }, { documentId: ' ' }, { documentId: null }, { reviewed: 'true' }, { reviewed: null }, { expectedVersion: -1 }, { expectedVersion: 0.5 }, { expectedVersion: 2147483648 }, { expectedVersion: undefined }]) {
+    await assert.rejects(() => api.setDocumentReviewed({ ...valid, ...override }), error => error.code === 'VALIDATION' && !error.outcomeUnknown)
+  }
+})
+
+test('incomplete or contradictory review responses remain unconfirmed mutations', async () => {
+  const good = { documentId: 'document-a', reviewedAt: '2026-12-10T04:00:00Z', reviewVersion: 2 }
+  for (const result of [null, {}, { ...good, documentId: 'document-b' }, { ...good, reviewedAt: null }, { ...good, reviewedAt: 'invalid date' }, { ...good, reviewVersion: 0 }, { ...good, reviewVersion: 1.5 }, { ...good, reviewVersion: 3 }, { ...good, reviewVersion: undefined }]) {
+    const api = createDocumentsApi({ rpc: async () => ({ data: result, status: 200 }) })
+    await assert.rejects(() => api.setDocumentReviewed({ documentId: 'document-a', reviewed: true, expectedVersion: 1 }), error => error.code === 'INCOMPLETE_CONFIRMATION' && error.outcomeUnknown)
+  }
+  const api = createDocumentsApi({ rpc: async () => ({ data: good, status: 200 }) })
+  await assert.rejects(() => api.setDocumentReviewed({ documentId: 'document-a', reviewed: false, expectedVersion: 1 }), error => error.code === 'INCOMPLETE_CONFIRMATION' && error.outcomeUnknown)
+})
+
+test('review conflicts stay explicit and transport failures require a refresh to resolve the outcome', async () => {
+  const args = { documentId: 'document-a', reviewed: true, expectedVersion: 0 }
+  const conflict = createDocumentsApi({ rpc: async () => ({ status: 400, error: { code: 'P0001', message: 'Review status changed. Refresh.', details: JSON.stringify({ code: 'VERSION_CONFLICT' }) } }) })
+  await assert.rejects(() => conflict.setDocumentReviewed(args), error => error.code === 'VERSION_CONFLICT' && !error.outcomeUnknown)
+  const interrupted = createDocumentsApi({ rpc: async () => { throw new Error('Network interrupted') } })
+  await assert.rejects(() => interrupted.setDocumentReviewed(args), error => error.outcomeUnknown)
+})
+
+test('workspace review metadata validates ready-file state while preserving legacy snapshots', () => {
+  const legacy = workspace()
+  assert.equal(validatePersonalWorkspace(legacy, userId), legacy)
+  for (const fields of [{ reviewedAt: null, reviewVersion: 0 }, { reviewedAt: null, reviewVersion: 2 }, { reviewedAt: '2026-12-10T04:00:00Z', reviewVersion: 1 }]) {
+    const value = workspace(); Object.assign(value.documents[0], fields)
+    assert.equal(validatePersonalWorkspace(value, userId), value)
+  }
+  for (const fields of [{ reviewedAt: null }, { reviewVersion: 0 }, { reviewedAt: 'invalid', reviewVersion: 1 }, { reviewedAt: '2026-12-10T04:00:00Z', reviewVersion: 0 }, { reviewedAt: null, reviewVersion: -1 }, { reviewedAt: null, reviewVersion: 0.5 }, { reviewedAt: null, reviewVersion: 2147483648 }, { status: 'reserved', reviewedAt: null, reviewVersion: 1 }, { status: 'rejected', reviewedAt: '2026-12-10T04:00:00Z', reviewVersion: 1 }]) {
+    const value = workspace(); Object.assign(value.documents[0], fields)
+    assert.throws(() => validatePersonalWorkspace(value, userId), error => error.code === 'INVALID_RESPONSE')
+  }
+})

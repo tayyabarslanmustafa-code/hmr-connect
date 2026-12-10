@@ -1,12 +1,12 @@
 # Pharmassist — Personal HMR Documents
 
-Build 0.7 adds a camera scanner to the personal HMR workspace. Pharmacists can photograph or import document pages, review their order and rotation, create a PDF, and save it with their HMR documents, consent forms, referrals or reports. PostgreSQL stores the metadata and a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
+Build 0.8 adds an in-app document viewer, a folder checklist and a clear next action to the personal HMR workspace. Pharmacists can view saved PDFs and images, explicitly mark each file reviewed, and scan or upload a missing referral, consent form or report directly from the checklist. The camera scanner still creates PDFs from document photos. PostgreSQL stores metadata and review decisions; a private Supabase Storage bucket stores the actual bytes in the dedicated Sydney development project. Shared referral coordination remains available as a secondary area for approved members.
 
 This remains a **synthetic development environment**. Use invented `TEST` patient labels and synthetic file contents. Opening a personal account does not verify professional credentials or authorize use with identifiable patient records.
 
 ## Run
 
-Requires Node.js 20 or newer.
+Requires Node.js 22.13 or newer on the Node 22 line, or Node.js 24 or newer, to support the pinned PDF.js dependency. This release was built with Node.js 24.22.3.
 
 ```sh
 npm ci
@@ -25,15 +25,24 @@ The deployment configuration points to Pharmassist Development, project `zhfnbqk
 
 1. Choose **Sign in** or **Create account**. New users receive a separate email-confirmation screen with options to correct their address or request another link.
 2. Create an HMR folder with a fictional `TEST` patient/case label. The optional title defaults to **Home Medicines Review**.
-3. In **Add a document**, choose **HMR documents**, **Consent forms**, **Referrals** or **Reports**. Choose a PDF, JPEG, PNG or DOCX file of up to **20 MiB**, or use **Scan document** to turn photos into a PDF.
+3. Use the folder checklist or **Add a document** to choose **HMR documents**, **Consent forms**, **Referrals** or **Reports**. Choose a PDF, JPEG, PNG or DOCX file of up to **20 MiB**, or scan paper pages to create a PDF.
 4. The app reserves a unique path, uploads the bytes and asks the database to verify the stored object's ownership, MIME type and size before marking it saved.
-5. Download saved files through the authenticated session. Interrupted uploads remain available for recovery or abandonment and cleanup.
+5. View saved PDFs and images inside the folder, or download the original through the authenticated session. Word documents use the download option. Mark a file reviewed only after checking it; opening it does not change its review status.
+6. Follow the next action to add a missing referral, consent form or report, then review the uploaded files. Supporting HMR documents are optional. Interrupted uploads remain available for recovery or abandonment and cleanup.
 
 Owners see only their own folders and documents. Opening a personal account creates no organization membership or shared role. Personal file access requires a verified email and a live matching Supabase session on every database and Storage request. Saved files cannot be overwritten, shared by signed link or deleted through this build.
 
 The ChatGPT Site remains **owner-private**. A Supabase account alone does not pass the Site's access gate. Adding other pharmacists requires a separately configured Site audience; this build does not change that audience.
 
 See [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md) for file rules, RPCs and recovery behavior.
+
+## Folder checklist and document viewer
+
+Each category is **Missing**, **Uploaded** or **Reviewed**. Only confirmed, ready files count. A category becomes Reviewed when every saved file in it has an explicit review mark. Adding another file makes that category Uploaded until the new file is reviewed. Review marks can be cleared and have their own server timestamp and concurrency version.
+
+The viewer uses a locally bundled PDF.js worker and local font/codec assets. Private file bytes are downloaded through the signed-in session and rendered in the app; no public file link or external viewer is created. PDFs have page navigation, jump-to-page, zoom and a view of any existing page text. Images have zoom. Password-protected or unsupported PDFs have an original-file download fallback. This is not OCR: scanned pages have no searchable text unless text already exists in the PDF.
+
+The checklist describes file organization and manual review. It does not determine consent validity, referral eligibility, professional approval, clinical completion, or whether a report has been signed or delivered. See [FOLDER_RELEASE.md](docs/FOLDER_RELEASE.md) for the release contract and executed verification.
 
 ## Camera scanner
 
@@ -61,12 +70,14 @@ The connected app has no role-preview selector. It reloads permitted records fro
 
 ## Implementation and verification
 
+- [FOLDER_RELEASE.md](docs/FOLDER_RELEASE.md): Build 0.8 viewer, checklist, explicit review and verification.
 - [SCANNER_RELEASE.md](docs/SCANNER_RELEASE.md): Build 0.7 camera/PDF changes and verification.
 - [USABILITY_RELEASE.md](docs/USABILITY_RELEASE.md): Build 0.6 changes, executed checks and email-flow verification limits.
 - [DATABASE.md](docs/DATABASE.md): environment, data models and access boundaries.
 - [PERSONAL_DOCUMENTS.md](docs/PERSONAL_DOCUMENTS.md): Build 0.5 flow and contract.
 - [supabase/migrations/](supabase/migrations/): versioned schema, policies and RPCs.
 - [supabase/tests/personal_documents.sql](supabase/tests/personal_documents.sql): rollback-only account, session, RLS and document tests.
+- [supabase/tests/personal_document_review.sql](supabase/tests/personal_document_review.sql): rollback-only review, ownership, concurrency and audit tests.
 - [tests/live-personal-documents.mjs](tests/live-personal-documents.mjs): operator-run real-byte Storage checks with disposable synthetic accounts.
 - [VERIFICATION_PERSONAL_DOCUMENTS.md](docs/VERIFICATION_PERSONAL_DOCUMENTS.md): Build 0.5 execution record, recorded as verification completes.
 - [VERIFICATION_DATABASE.md](docs/VERIFICATION_DATABASE.md): historical Build 0.4 results, not evidence that new document tests passed.
@@ -81,6 +92,9 @@ Append `?demo=1` for the Build 0.3 browser-local demonstration, including its si
 
 - `src/AuthScreen.jsx`, `src/auth.css`, `src/auth-flow.js`: account screens, validation, email actions and recovery-session handling.
 - `src/PersonalDocuments.jsx`, `src/documents-api.js`: personal folder/document interface and RPC/Storage adapter.
+- `src/folder-workflow.js`: ready-only checklist, manual review status and next-action selection.
+- `src/DocumentViewer.jsx`, `src/document-viewer.js`, `src/viewer.css`: authenticated Blob preview, bounded PDF/image rendering and accessible controls.
+- `scripts/copy-pdfjs-assets.mjs`: copies the pinned PDF.js support assets locally for development and production builds.
 - `src/DocumentScanner.jsx`, `src/document-scanner.js`, `src/scanner.css`: local photo capture, page review and PDF generation.
 - `src/ConnectedApp.jsx`, `src/connected.css`: authenticated shell and shared coordination.
 - `src/api.js`, `src/supabase.js`: shared workflow adapter and public Supabase client.

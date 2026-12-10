@@ -246,3 +246,68 @@
   .personal-documents * { scroll-behavior: auto; }
   .personal-documents .sidebar { transition: none; }
 }
+
+/* Folder checklist records file presence and explicit manual review only. */
+.doc-folder-workflow { display: grid; grid-template-columns: minmax(280px, .8fr) minmax(0, 1.2fr); gap: 22px; align-items: start; margin-bottom: 25px; }
+.doc-next-action { padding: 24px; border-color: #cee2dd; background: #f4faf7; }
+.doc-next-action > .eyebrow { margin-bottom: 11px; color: #3e7164; font-size: 14px; }
+.doc-next-action h2 { color: #2d5552; font-size: 25px; line-height: 1.35; letter-spacing: -.4px; font-weight: 600; }
+.doc-next-action > p:not(.eyebrow) { margin-top: 12px; color: #577471; font-size: 16px; line-height: 1.6; }
+.doc-next-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 19px; }
+.doc-next-controls > .button { flex: 1 1 125px; }
+.doc-next-action > .doc-next-file { padding: 10px 12px; border: 1px solid #d9e7e1; border-radius: 8px; background: #fff; color: #3e615c; font-weight: 550; overflow-wrap: anywhere; }
+.doc-next-action > .doc-next-boundary { padding-top: 15px; margin-top: 19px; border-top: 1px solid #d8e6e0; color: #637b75; font-size: 14px; }
+.doc-next-action > .doc-next-hint { font-size: 14px; }
+.doc-next-reviewed { display: flex; align-items: flex-start; gap: 9px; }
+.doc-next-reviewed > svg { flex-shrink: 0; margin-top: 3px; }
+.doc-checklist { overflow: hidden; }
+.doc-checklist .section-title { padding: 22px 22px 17px; }
+.doc-checklist .section-title h2 { margin-top: 0; font-size: 22px; }
+.doc-checklist .section-title p { margin-top: 6px; color: #607984; font-size: 16px; line-height: 1.5; }
+.doc-checklist > ol { padding: 0; margin: 0; list-style: none; }
+.doc-checklist-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 15px; align-items: start; padding: 17px 22px; border-top: 1px solid #e3ebed; }
+.doc-checklist-copy { min-width: 0; }
+.doc-checklist-copy > strong { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #365767; font-size: 16px; line-height: 1.45; font-weight: 600; }
+.doc-checklist-copy > p { margin-top: 5px; color: #617b85; font-size: 14px; line-height: 1.5; }
+.doc-optional-badge { display: inline-block; padding: 2px 7px; border: 1px solid #dce6e9; border-radius: 5px; background: #f7f9fa; color: #687e87; font-size: 14px; line-height: 1.4; font-weight: 400; }
+.doc-checklist-status { display: inline-flex; justify-content: center; min-width: 80px; padding: 5px 9px; border: 1px solid #e4e9eb; border-radius: 7px; background: #f5f7f7; color: #687c83; font-size: 14px; line-height: 1.4; }
+.doc-checklist-status.uploaded { border-color: #d6e5ed; background: #f0f6fa; color: #507389; }
+.doc-checklist-status.reviewed { border-color: #cce3d6; background: #edf7f0; color: #3c7555; }
+.doc-checklist-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 1/-1; }
+.doc-checklist-actions .button { min-width: 92px; padding: 9px 12px; }
+.doc-file-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 9px; max-width: 370px; }
+.doc-file-actions .button { min-height: 44px; padding: 9px 12px; }
+.doc-file-actions .doc-review-button { border-color: #d9e5df; background: #f4f9f6; color: #3c6d57; }
+.doc-file-actions .doc-review-button:hover { border-color: #a4c7b6; background: #edf6f0; }
+.doc-review-state { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: #7b704f; font-size: 14px; line-height: 1.5; }
+.doc-review-state.reviewed { color: #397155; }
+.doc-review-state > svg { flex-shrink: 0; }
+.modal.doc-viewer-loading { width: 560px; }
+.modal.doc-viewer-loading .doc-loading { min-height: 300px; }
+@media (max-width: 1280px) {
+  .doc-folder-workflow { grid-template-columns: minmax(0, 1fr); }
+  .doc-next-controls { max-width: 440px; }
+  .doc-checklist-row { grid-template-columns: minmax(0, 1fr) auto minmax(160px, auto); align-items: center; }
+  .doc-checklist-actions { grid-column: auto; }
+  .doc-file-actions { max-width: 300px; }
+}
+@media (max-width: 760px) {
+  .doc-folder-workflow { gap: 18px; margin-bottom: 21px; }
+  .doc-next-action { padding: 21px; }
+  .doc-next-action h2 { font-size: 23px; }
+  .doc-checklist-row { grid-template-columns: minmax(0, 1fr) auto; padding: 16px 20px; }
+  .doc-checklist-actions { grid-column: 1/-1; }
+  .doc-file-actions { width: 100%; max-width: none; margin-left: 59px; justify-content: flex-start; }
+  .doc-file-actions .button { flex: 1; }
+}
+@media (max-width: 540px) {
+  .doc-next-action { padding: 19px 17px; }
+  .doc-next-action h2 { font-size: 22px; }
+  .doc-checklist .section-title { padding: 19px 17px 15px; }
+  .doc-checklist-row { padding: 16px 17px; gap: 10px; }
+  .doc-checklist-status { min-width: 74px; padding-left: 7px; padding-right: 7px; }
+  .doc-checklist-actions { justify-content: flex-start; }
+  .doc-checklist-actions .button { flex: 1; }
+  .doc-file-actions { margin-left: 0; }
+  .doc-file-actions .doc-review-button { flex-basis: 100%; }
+}

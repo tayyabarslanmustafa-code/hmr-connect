@@ -44,12 +44,20 @@ export function attachmentFilename(name) {
   return safe || 'document'
 }
 
+function validReviewMetadata(value, { legacy = false } = {}) {
+  if (legacy && value.reviewedAt === undefined && value.reviewVersion === undefined) return true
+  if (!Number.isInteger(value.reviewVersion) || value.reviewVersion < 0 || value.reviewVersion > 2147483647) return false
+  if (value.reviewedAt !== null && (typeof value.reviewedAt !== 'string' || !Number.isFinite(Date.parse(value.reviewedAt)) || value.reviewVersion === 0)) return false
+  return true
+}
+
 export function validatePersonalWorkspace(value, userId) {
   if (!value?.account || value.account.userId !== userId) throw new DocumentsError('This document workspace belongs to a different signed-in account. Sign in again.', { code: 'IDENTITY_MISMATCH' })
   if (value.account.accountType !== 'personal_pharmacist' || !Array.isArray(value.hmrs) || !Array.isArray(value.documents)) throw new DocumentsError('The document workspace response was incomplete. Please refresh.', { code: 'INVALID_RESPONSE' })
   const ids = new Set(value.hmrs.map(hmr => hmr.id))
   if (value.hmrs.some(hmr => !hmr.id || !hmr.reference || typeof hmr.patientLabel !== 'string' || typeof hmr.title !== 'string' || typeof hmr.createdAt !== 'string')) throw new DocumentsError('Some folder information could not be read.', { code: 'INVALID_RESPONSE' })
   if (value.documents.some(doc => !doc.id || !ids.has(doc.hmrId) || !DOCUMENT_KINDS.includes(doc.kind) || !DOCUMENT_STATES.has(doc.status) || typeof doc.fileName !== 'string' || !MIME_TYPES.has(doc.mimeType) || !Number.isSafeInteger(doc.sizeBytes) || doc.sizeBytes <= 0 || typeof doc.bucket !== 'string' || typeof doc.path !== 'string' || typeof doc.createdAt !== 'string')) throw new DocumentsError('Some file information could not be read. Please refresh.', { code: 'INVALID_RESPONSE' })
+  if (value.documents.some(doc => !validReviewMetadata(doc, { legacy: true }) || (doc.status !== 'ready' && (doc.reviewedAt != null || (doc.reviewVersion ?? 0) !== 0)))) throw new DocumentsError('Some document review information could not be read. Refresh your folders before continuing.', { code: 'INVALID_RESPONSE' })
   return value
 }
 
@@ -68,6 +76,12 @@ export function createDocumentsApi(client) {
       return account
     },
     async workspace(userId) { return validatePersonalWorkspace(await rpc('pharmassist_personal_workspace'), userId) },
+    async setDocumentReviewed({ documentId, reviewed, expectedVersion }) {
+      if (typeof documentId !== 'string' || !documentId.trim() || typeof reviewed !== 'boolean' || !Number.isInteger(expectedVersion) || expectedVersion < 0 || expectedVersion > 2147483647) throw new DocumentsError('Refresh this document before changing its review status.', { code: 'VALIDATION' })
+      const value = await rpc('pharmassist_set_personal_document_review', { document_id: documentId, reviewed, expected_version: expectedVersion }, true)
+      if (!value || value.documentId !== documentId || !validReviewMetadata(value) || Boolean(value.reviewedAt) !== reviewed || value.reviewVersion < expectedVersion || value.reviewVersion > expectedVersion + 1) throw new DocumentsError('The review change could not be confirmed. Refresh your folder to check its current status.', { code: 'INCOMPLETE_CONFIRMATION', outcomeUnknown: true })
+      return value
+    },
     async createHmr(payload, requestId) {
       const value = await rpc('pharmassist_create_personal_hmr', { payload: { patientLabel: payload.patientLabel, title: payload.title }, request_id: requestId }, true)
       if (!value?.hmrId) throw new DocumentsError('The folder may have been created, but its confirmation was incomplete. Retry the same request.', { code: 'INCOMPLETE_CONFIRMATION', outcomeUnknown: true })
